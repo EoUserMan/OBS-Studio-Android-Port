@@ -1,6 +1,6 @@
 package com.eouser.obs.capture
 
-import android.opengl.GLES20
+import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -24,18 +24,21 @@ internal class PreviewRenderer : GLSurfaceView.Renderer {
         }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.035f, 0.039f, 0.047f, 1f)
+        GLES30.glClearColor(0.035f, 0.039f, 0.047f, 1f)
         val vertex = compile(GLES20.GL_VERTEX_SHADER, """
-            attribute vec2 aPosition;
-            attribute vec2 aUv;
-            varying vec2 vUv;
+            #version 300 es
+            in vec2 aPosition;
+            in vec2 aUv;
+            out vec2 vUv;
             void main() { gl_Position = vec4(aPosition, 0.0, 1.0); vUv = aUv; }
         """.trimIndent())
         val fragment = compile(GLES20.GL_FRAGMENT_SHADER, """
+            #version 300 es
             precision mediump float;
-            varying vec2 vUv;
+            in vec2 vUv;
             uniform sampler2D uTexture;
-            void main() { gl_FragColor = texture2D(uTexture, vUv); }
+            out vec4 fragColor;
+            void main() { fragColor = texture(uTexture, vUv); }
         """.trimIndent())
         program = GLES20.glCreateProgram().also {
             GLES20.glAttachShader(it, vertex)
