@@ -26,11 +26,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
+      - name: Set up Android SDK and NDK
         uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK
-        run: sdkmanager "ndk;27.2.12479018"
+        with:
+          packages: 'platform-tools platforms;android-35 ndk;27.2.12479018'
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -43,7 +42,7 @@ jobs:
       - name: Build Rust native library
         working-directory: rust
         env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
         run: |
           cargo ndk --target aarch64-linux-android --platform 26 --output-dir ../android/app/src/main/jniLibs build --release -p obs-mobile-core
 
