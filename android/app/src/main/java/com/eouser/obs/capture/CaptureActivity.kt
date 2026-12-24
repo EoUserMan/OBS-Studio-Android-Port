@@ -98,6 +98,9 @@ class CaptureActivity : Activity() {
         brand.addView(label("OBS Android", 23, white, true))
         brand.addView(label("ESTÚDIO MÓVEL  •  RUST ENGINE", 9, muted, true))
         header.addView(brand, LinearLayout.LayoutParams(0, -1, 1f))
+        header.addView(actionButton("CONTAS", panel2, white) {
+            startActivity(Intent(this, AccountsActivity::class.java))
+        }, LinearLayout.LayoutParams(dp(78), dp(36)).apply { rightMargin = dp(9) })
         val statusPill = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(7), dp(12), dp(7))
