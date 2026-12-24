@@ -69,7 +69,7 @@ class CaptureActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         previewHeader.addView(label("PRÉVIA", 12, white, true), LinearLayout.LayoutParams(0, dp(34), 1f))
-        previewHeader.addView(label("OPENGL ES 2.0  •  RUST CORE", 10, muted, false))
+        previewHeader.addView(label("OPENGL ES 3.0  •  RUST CORE", 10, muted, false))
         center.addView(previewHeader, LinearLayout.LayoutParams(-1, dp(34)))
         val previewFrame = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
