@@ -37,8 +37,9 @@ internal class Mp4ScreenRecorder(private val context: Context) {
 
     fun start(sourceWidth: Int, sourceHeight: Int) {
         check(!active) { "A gravação já está ativa." }
-        width = sourceWidth and -2
-        height = sourceHeight and -2
+        val scale = minOf(1.0, 1920.0 / sourceWidth, 1080.0 / sourceHeight)
+        width = (sourceWidth * scale).toInt() and -2
+        height = (sourceHeight * scale).toInt() and -2
         require(width >= 2 && height >= 2) { "Resolução inválida para gravação." }
 
         val values = ContentValues().apply {
@@ -150,7 +151,9 @@ internal class Mp4ScreenRecorder(private val context: Context) {
         var vIndex = if (planar) ySize + quarter else ySize + 1
         for (y in 0 until height) {
             for (x in 0 until width) {
-                val p = (y * sourceWidth + x) * 4
+                val sourceX = (x.toLong() * sourceWidth / width).toInt().coerceAtMost(sourceWidth - 1)
+                val sourceY = (y.toLong() * sourceHeight / height).toInt().coerceAtMost(sourceHeight - 1)
+                val p = (sourceY * sourceWidth + sourceX) * 4
                 val r = rgba[p].toInt() and 0xff
                 val g = rgba[p + 1].toInt() and 0xff
                 val b = rgba[p + 2].toInt() and 0xff
@@ -183,7 +186,7 @@ internal class Mp4ScreenRecorder(private val context: Context) {
             val index = encoder.dequeueOutputBuffer(info, if (endOfStream) 10_000 else 0)
             when {
                 index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                    if (!endOfStream || ++idle > 10) return
+                    if (!endOfStream || ++idle > 300) return
                 }
                 index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     check(!muxerStarted) { "Formato do encoder mudou mais de uma vez." }
