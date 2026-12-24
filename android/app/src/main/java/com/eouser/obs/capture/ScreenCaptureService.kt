@@ -28,6 +28,11 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_DATA = "projection_result_data"
         private const val CHANNEL_ID = "obs_screen_capture"
         private const val NOTIFICATION_ID = 731
+        const val ACTION_START_RECORDING = "com.eouser.obs.action.START_RECORDING"
+        const val ACTION_STOP_RECORDING = "com.eouser.obs.action.STOP_RECORDING"
+        const val ACTION_RECORDING_STATE = "com.eouser.obs.action.RECORDING_STATE"
+        const val EXTRA_RECORDING = "recording"
+        const val EXTRA_RECORDING_ERROR = "recording_error"
     }
 
     private var projection: MediaProjection? = null
@@ -37,6 +42,9 @@ class ScreenCaptureService : Service() {
     private var workerHandler: Handler? = null
     private var nativeStarted = false
     private var reusableRgba: ByteArray? = null
+    private var captureWidth = 0
+    private var captureHeight = 0
+    private var recorder: Mp4ScreenRecorder? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -66,6 +74,16 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START_RECORDING -> {
+                startRecording()
+                return START_NOT_STICKY
+            }
+            ACTION_STOP_RECORDING -> {
+                stopRecording()
+                return START_NOT_STICKY
+            }
+        }
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, ActivityResult.RESULT_CANCELED)
             ?: ActivityResult.RESULT_CANCELED
         @Suppress("DEPRECATION")
@@ -90,6 +108,8 @@ class ScreenCaptureService : Service() {
         (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
         val width = metrics.widthPixels.coerceAtLeast(2)
         val height = metrics.heightPixels.coerceAtLeast(2)
+        captureWidth = width
+        captureHeight = height
         val density = metrics.densityDpi
 
         worker = HandlerThread("OBS-Capture").also { it.start() }
@@ -142,9 +162,47 @@ class ScreenCaptureService : Service() {
             System.arraycopy(row, 0, rgba, y * width * 4, row.size)
         }
         NativeBridge.nativeSubmitFrame(rgba, width, height, image.timestamp)
+        recorder?.encode(rgba, width, height, image.timestamp)
+    }
+
+    private fun startRecording() {
+        if (projection == null || !nativeStarted) {
+            sendRecordingState(false, "Inicie a captura de tela antes de gravar.")
+            return
+        }
+        if (recorder?.isRecording == true) return
+        try {
+            recorder = Mp4ScreenRecorder(this).also { it.start(captureWidth, captureHeight) }
+            sendRecordingState(true, null)
+        } catch (error: Throwable) {
+            recorder = null
+            sendRecordingState(false, error.message ?: "Não foi possível iniciar a gravação.")
+        }
+    }
+
+    private fun stopRecording() {
+        val current = recorder ?: return
+        val saved = current.savedUri
+        try {
+            current.stop()
+            sendRecordingState(false, null, saved?.toString())
+        } catch (error: Throwable) {
+            sendRecordingState(false, error.message ?: "Erro ao finalizar o vídeo.")
+        } finally {
+            recorder = null
+        }
+    }
+
+    private fun sendRecordingState(recording: Boolean, error: String?, uri: String? = null) {
+        val state = Intent(ACTION_RECORDING_STATE).setPackage(packageName)
+            .putExtra(EXTRA_RECORDING, recording)
+        if (error != null) state.putExtra(EXTRA_RECORDING_ERROR, error)
+        if (uri != null) state.putExtra("saved_uri", uri)
+        sendBroadcast(state)
     }
 
     private fun stopCapture() {
+        stopRecording()
         virtualDisplay?.release()
         virtualDisplay = null
         imageReader?.setOnImageAvailableListener(null, null)
@@ -161,6 +219,8 @@ class ScreenCaptureService : Service() {
         worker = null
         workerHandler = null
         reusableRgba = null
+        captureWidth = 0
+        captureHeight = 0
     }
 
     private fun createNotificationChannel() {
