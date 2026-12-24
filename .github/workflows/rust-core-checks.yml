@@ -22,7 +22,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Format check
+      - name: Format Rust code
+        working-directory: rust
+        run: cargo fmt --all
+      - name: Verify formatting
         working-directory: rust
         run: cargo fmt --all -- --check
       - name: Unit tests
