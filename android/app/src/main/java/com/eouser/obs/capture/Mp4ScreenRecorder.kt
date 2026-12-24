@@ -95,7 +95,7 @@ internal class Mp4ScreenRecorder(private val context: Context) {
             encoder.queueInputBuffer(inputIndex, 0, 0, 0, 0)
             return
         }
-        convertRgbaToYuv420(rgba, sourceWidth, input)
+        convertRgbaToYuv420(rgba, sourceWidth, sourceHeight, input)
         val pts = if (baseTimestampNs < 0) {
             baseTimestampNs = timestampNs
             0L
@@ -145,7 +145,7 @@ internal class Mp4ScreenRecorder(private val context: Context) {
         }
     }
 
-    private fun convertRgbaToYuv420(rgba: ByteArray, sourceWidth: Int, output: ByteBuffer) {
+    private fun convertRgbaToYuv420(rgba: ByteArray, sourceWidth: Int, sourceHeight: Int, output: ByteBuffer) {
         val ySize = width * height
         val quarter = ySize / 4
         val planar = colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar
