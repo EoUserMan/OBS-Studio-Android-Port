@@ -21,6 +21,7 @@ class CaptureActivity : Activity() {
     private lateinit var preview: GLSurfaceView
     private lateinit var status: TextView
     private lateinit var captureButton: Button
+    private lateinit var previewPlaceholder: TextView
     private lateinit var sceneList: LinearLayout
     private var captureActive = false
     private var sceneCount = 1
@@ -74,17 +75,17 @@ class CaptureActivity : Activity() {
             setBackgroundColor(Color.BLACK)
         }
         preview = GLSurfaceView(this).apply {
-            setEGLContextClientVersion(2)
+            setEGLContextClientVersion(3)
             setRenderer(PreviewRenderer())
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
             setBackgroundColor(Color.BLACK)
         }
         previewFrame.addView(preview, FrameLayout.LayoutParams(-1, -1))
-        val placeholder = label("A prévia aparecerá aqui quando a captura começar", 13, muted, false).apply {
+        previewPlaceholder = label("A prévia aparecerá aqui quando a captura começar", 13, muted, false).apply {
             gravity = Gravity.CENTER
             setBackgroundColor(Color.TRANSPARENT)
         }
-        previewFrame.addView(placeholder, FrameLayout.LayoutParams(-1, -1))
+        previewFrame.addView(previewPlaceholder, FrameLayout.LayoutParams(-1, -1))
         center.addView(previewFrame, LinearLayout.LayoutParams(0, 0, 1f))
         center.addView(label("CANVAS  •  TELA DO DISPOSITIVO", 10, muted, false).apply {
             gravity = Gravity.CENTER
@@ -171,6 +172,7 @@ class CaptureActivity : Activity() {
         if (captureActive) {
             stopService(Intent(this, ScreenCaptureService::class.java))
             captureActive = false
+            previewPlaceholder.visibility = View.VISIBLE
             captureButton.text = "INICIAR CAPTURA"
             status.text = "CAPTURA PARADA"
             return
@@ -190,6 +192,7 @@ class CaptureActivity : Activity() {
             }
             startForegroundService(service)
             captureActive = true
+            previewPlaceholder.visibility = View.GONE
             captureButton.text = "PARAR CAPTURA"
             status.text = "CAPTURA ATIVA  •  RUST"
         } else {
