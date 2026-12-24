@@ -1,6 +1,10 @@
 package com.eouser.obs.capture
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.os.Build
+import android.widget.Toast
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -21,10 +25,36 @@ class CaptureActivity : Activity() {
     private lateinit var preview: GLSurfaceView
     private lateinit var status: TextView
     private lateinit var captureButton: Button
+    private lateinit var recordButton: Button
     private lateinit var previewPlaceholder: TextView
     private lateinit var sceneList: LinearLayout
     private var captureActive = false
+    private var recordingActive = false
+    private var recordingPending = false
+    private var receiverRegistered = false
     private var sceneCount = 1
+
+    private val recordingReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != ScreenCaptureService.ACTION_RECORDING_STATE) return
+            recordingPending = false
+            recordingActive = intent.getBooleanExtra(ScreenCaptureService.EXTRA_RECORDING, false)
+            recordButton.text = if (recordingActive) "■  PARAR GRAVAÇÃO" else "●  GRAVAR"
+            recordButton.isEnabled = captureActive
+            val error = intent.getStringExtra(ScreenCaptureService.EXTRA_RECORDING_ERROR)
+            if (error != null) {
+                status.text = "ERRO NA GRAVAÇÃO"
+                Toast.makeText(this@CaptureActivity, error, Toast.LENGTH_LONG).show()
+            } else if (!recordingActive && intent.hasExtra("saved_uri")) {
+                status.text = "VÍDEO SALVO"
+                Toast.makeText(this@CaptureActivity, "Vídeo salvo em Filmes/OBS Studio", Toast.LENGTH_LONG).show()
+            } else if (recordingActive) {
+                status.text = "GRAVANDO  •  H.264"
+            } else if (captureActive) {
+                status.text = "CAPTURA ATIVA  •  RUST"
+            }
+        }
+    }
 
     private val bg = Color.rgb(17, 18, 22)
     private val panel = Color.rgb(27, 29, 35)
@@ -101,9 +131,9 @@ class CaptureActivity : Activity() {
         }
         captureButton = actionButton("INICIAR CAPTURA", accent, white) { requestScreenCapture() }
         footer.addView(captureButton, LinearLayout.LayoutParams(dp(170), dp(42)))
-        val record = actionButton("●  GRAVAR", panel2, muted) { }
-        record.isEnabled = false
-        footer.addView(record, LinearLayout.LayoutParams(dp(125), dp(42)).apply { leftMargin = dp(8) })
+        recordButton = actionButton("●  GRAVAR", panel2, muted) { toggleRecording() }
+        recordButton.isEnabled = false
+        footer.addView(recordButton, LinearLayout.LayoutParams(dp(145), dp(42)).apply { leftMargin = dp(8) })
         val stream = actionButton("↗  TRANSMITIR", panel2, muted) { }
         stream.isEnabled = false
         footer.addView(stream, LinearLayout.LayoutParams(dp(145), dp(42)).apply { leftMargin = dp(8) })
@@ -172,6 +202,10 @@ class CaptureActivity : Activity() {
         if (captureActive) {
             stopService(Intent(this, ScreenCaptureService::class.java))
             captureActive = false
+            recordingActive = false
+            recordingPending = false
+            recordButton.isEnabled = false
+            recordButton.text = "●  GRAVAR"
             previewPlaceholder.visibility = View.VISIBLE
             captureButton.text = "INICIAR CAPTURA"
             status.text = "CAPTURA PARADA"
@@ -192,12 +226,46 @@ class CaptureActivity : Activity() {
             }
             startForegroundService(service)
             captureActive = true
+            recordButton.isEnabled = true
             previewPlaceholder.visibility = View.GONE
             captureButton.text = "PARAR CAPTURA"
             status.text = "CAPTURA ATIVA  •  RUST"
         } else {
             status.text = "PERMISSÃO DE CAPTURA NÃO CONCEDIDA"
         }
+    }
+
+
+    private fun toggleRecording() {
+        if (!captureActive || recordingPending) return
+        recordingPending = true
+        if (recordingActive) {
+            recordButton.text = "FINALIZANDO..."
+            startService(Intent(this, ScreenCaptureService::class.java).setAction(ScreenCaptureService.ACTION_STOP_RECORDING))
+        } else {
+            recordButton.text = "INICIANDO..."
+            startService(Intent(this, ScreenCaptureService::class.java).setAction(ScreenCaptureService.ACTION_START_RECORDING))
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val filter = IntentFilter(ScreenCaptureService.ACTION_RECORDING_STATE)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(recordingReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(recordingReceiver, filter)
+        }
+        receiverRegistered = true
+    }
+
+    override fun onStop() {
+        if (receiverRegistered) {
+            unregisterReceiver(recordingReceiver)
+            receiverRegistered = false
+        }
+        super.onStop()
     }
 
     override fun onResume() {
