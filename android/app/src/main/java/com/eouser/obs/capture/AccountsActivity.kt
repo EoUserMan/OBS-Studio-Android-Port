@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.ScrollView
 
 class AccountsActivity : Activity() {
     private val bg = Color.rgb(12, 14, 19)
@@ -41,7 +42,8 @@ class AccountsActivity : Activity() {
         root.addView(card("RTMP personalizado", "Servidor próprio", "Destino RTMP/RTMPS para um servidor compatível.", "CONFIGURAR RTMP") { setup("RTMP", "O formulário de destino será conectado ao encoder quando o pipeline de transmissão estiver pronto. Não insira chaves nesta versão.") })
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         root.addView(txt("Nenhuma conta conectada. O estado só muda após autenticação real.", 10, muted, false))
-        setContentView(root)
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
+        setContentView(scroll)
     }
 
     private fun section(value: String) = txt(value, 11, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) }
