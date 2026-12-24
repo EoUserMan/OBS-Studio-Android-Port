@@ -82,8 +82,8 @@ class CaptureActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(label("OBS", 23, white, true))
-        header.addView(label("  STUDIO  /  MOBILE", 12, muted, true), LinearLayout.LayoutParams(0, dp(38), 1f))
+        header.addView(label("OBS Android", 23, white, true))
+        header.addView(label("  MOBILE", 12, muted, true), LinearLayout.LayoutParams(0, dp(38), 1f))
         status = label("PRONTO PARA CAPTURAR", 11, muted, true)
         header.addView(status)
         root.addView(header, LinearLayout.LayoutParams(-1, dp(42)))
