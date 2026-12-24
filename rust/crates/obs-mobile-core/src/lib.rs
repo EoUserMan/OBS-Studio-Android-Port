@@ -1,0 +1,19 @@
+//! Rust-first core for the OBS Studio Android port.
+//! This crate is an incremental replacement layer; it does not claim that
+//! the upstream C/C++ OBS engine has already been fully rewritten.
+
+pub mod media;
+pub mod pipeline;
+pub mod scene;
+
+pub use media::{AudioFormat, AudioFrame, PixelFormat, VideoFrame};
+pub use pipeline::{EngineState, Pipeline, PipelineError};
+pub use scene::{Scene, SceneError, SceneId, SceneItem, Source, SourceId, SourceKind};
+
+/// ABI version exposed to the future Android JNI/NDK bridge.
+pub const ABI_VERSION: u32 = 1;
+
+#[no_mangle]
+pub extern "C" fn obs_mobile_abi_version() -> u32 {
+    ABI_VERSION
+}
