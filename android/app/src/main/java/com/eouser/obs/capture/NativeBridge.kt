@@ -7,6 +7,7 @@ internal object NativeBridge {
 
     external fun nativeStart(): Boolean
     external fun nativeStop()
+    external fun nativeTakeLatest(): ByteArray?
     external fun nativeSubmitFrame(
         rgba: ByteArray,
         width: Int,
