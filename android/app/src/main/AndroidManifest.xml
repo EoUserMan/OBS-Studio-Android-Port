@@ -6,6 +6,7 @@
     <application
         android:allowBackup="false"
         android:label="OBS Android"
+        android:icon="@drawable/obs_logo"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="false">
         <activity
