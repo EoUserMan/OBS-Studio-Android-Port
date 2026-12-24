@@ -10,3 +10,6 @@ description = "Rust-first mobile production core for the OBS Studio Android port
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
