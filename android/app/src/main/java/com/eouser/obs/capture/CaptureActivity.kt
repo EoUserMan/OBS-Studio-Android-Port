@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.view.Gravity
@@ -16,7 +17,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.opengl.GLSurfaceView
 
@@ -56,12 +56,15 @@ class CaptureActivity : Activity() {
         }
     }
 
-    private val bg = Color.rgb(17, 18, 22)
-    private val panel = Color.rgb(27, 29, 35)
-    private val panel2 = Color.rgb(36, 39, 46)
-    private val accent = Color.rgb(90, 150, 255)
-    private val muted = Color.rgb(155, 161, 174)
-    private val white = Color.rgb(242, 244, 248)
+    private val bg = Color.rgb(12, 14, 19)
+    private val panel = Color.rgb(22, 25, 33)
+    private val panel2 = Color.rgb(30, 34, 44)
+    private val panel3 = Color.rgb(39, 44, 56)
+    private val accent = Color.rgb(83, 139, 255)
+    private val accentDark = Color.rgb(43, 79, 145)
+    private val muted = Color.rgb(147, 157, 176)
+    private val white = Color.rgb(241, 244, 250)
+    private val green = Color.rgb(65, 205, 145)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,126 +79,189 @@ class CaptureActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(18), dp(10), dp(18), dp(12))
         }
+
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(label("OBS Android", 23, white, true))
-        header.addView(label("  MOBILE", 12, muted, true), LinearLayout.LayoutParams(0, dp(38), 1f))
-        status = label("PRONTO PARA CAPTURAR", 11, muted, true)
-        header.addView(status)
-        root.addView(header, LinearLayout.LayoutParams(-1, dp(42)))
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        brand.addView(label("OBS Android", 23, white, true))
+        brand.addView(label("ESTÚDIO MÓVEL  •  RUST ENGINE", 9, muted, true))
+        header.addView(brand, LinearLayout.LayoutParams(0, -1, 1f))
+        val statusPill = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            background = rounded(panel2, 30)
+        }
+        val statusDot = View(this).apply {
+            background = rounded(if (captureActive) green else muted, 20)
+        }
+        statusPill.addView(statusDot, LinearLayout.LayoutParams(dp(7), dp(7)))
+        status = label("  PRONTO PARA CAPTURAR", 10, muted, true)
+        statusPill.addView(status)
+        header.addView(statusPill)
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(12) })
 
-        val workspace = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        workspace.addView(buildScenesPanel(), LinearLayout.LayoutParams(dp(170), -1))
+        val workspace = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        workspace.addView(buildScenesPanel(), LinearLayout.LayoutParams(dp(194), -1))
         val center = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), 0, dp(10), 0)
+            setPadding(dp(12), 0, dp(12), 0)
         }
         val previewHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        previewHeader.addView(label("PRÉVIA", 12, white, true), LinearLayout.LayoutParams(0, dp(34), 1f))
-        previewHeader.addView(label("OPENGL ES 3.0  •  RUST CORE", 10, muted, false))
-        center.addView(previewHeader, LinearLayout.LayoutParams(-1, dp(34)))
+        previewHeader.addView(label("MONITOR DE PRÉVIA", 11, white, true), LinearLayout.LayoutParams(0, dp(36), 1f))
+        previewHeader.addView(label("OPENGL ES 3.0   /   ARM64", 9, muted, true))
+        center.addView(previewHeader, LinearLayout.LayoutParams(-1, dp(36)))
         val previewFrame = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
+            background = rounded(Color.rgb(5, 7, 11), 16, panel3)
+            clipToOutline = true
         }
         preview = GLSurfaceView(this).apply {
             setEGLContextClientVersion(3)
             setRenderer(PreviewRenderer())
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-            setBackgroundColor(Color.BLACK)
-        }
-        previewFrame.addView(preview, FrameLayout.LayoutParams(-1, -1))
-        previewPlaceholder = label("A prévia aparecerá aqui quando a captura começar", 13, muted, false).apply {
-            gravity = Gravity.CENTER
             setBackgroundColor(Color.TRANSPARENT)
         }
-        previewFrame.addView(previewPlaceholder, FrameLayout.LayoutParams(-1, -1))
-        center.addView(previewFrame, LinearLayout.LayoutParams(0, 0, 1f))
-        center.addView(label("CANVAS  •  TELA DO DISPOSITIVO", 10, muted, false).apply {
+        previewFrame.addView(preview, FrameLayout.LayoutParams(-1, -1))
+        val emptyState = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, dp(25)))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        val previewMark = label("OBS", 34, Color.rgb(68, 76, 94), true).apply { gravity = Gravity.CENTER }
+        emptyState.addView(previewMark)
+        previewPlaceholder = label("Sua tela aparecerá aqui\nquando a captura for iniciada", 12, muted, true).apply {
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+        }
+        emptyState.addView(previewPlaceholder, LinearLayout.LayoutParams(-1, dp(48)))
+        previewFrame.addView(emptyState, FrameLayout.LayoutParams(-1, -1))
+        center.addView(previewFrame, LinearLayout.LayoutParams(-1, 0, 1f))
+        val canvasInfo = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), 0)
+        }
+        canvasInfo.addView(label("CANVAS  •  TELA DO DISPOSITIVO", 9, muted, true), LinearLayout.LayoutParams(0, dp(30), 1f))
+        canvasInfo.addView(label("PROPORÇÃO AUTOMÁTICA", 9, muted, false))
+        center.addView(canvasInfo, LinearLayout.LayoutParams(-1, dp(30)))
         workspace.addView(center, LinearLayout.LayoutParams(0, -1, 1f))
-        workspace.addView(buildMixerPanel(), LinearLayout.LayoutParams(dp(205), -1))
+        workspace.addView(buildMixerPanel(), LinearLayout.LayoutParams(dp(218), -1))
         root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, 0)
+            setPadding(0, dp(12), 0, 0)
         }
-        captureButton = actionButton("INICIAR CAPTURA", accent, white) { requestScreenCapture() }
-        footer.addView(captureButton, LinearLayout.LayoutParams(dp(170), dp(42)))
-        recordButton = actionButton("●  GRAVAR", panel2, muted) { toggleRecording() }
+        captureButton = actionButton("▶   INICIAR CAPTURA", accent, white) { requestScreenCapture() }
+        footer.addView(captureButton, LinearLayout.LayoutParams(dp(194), dp(46)))
+        recordButton = actionButton("●   GRAVAR", panel2, white) { toggleRecording() }
         recordButton.isEnabled = false
-        footer.addView(recordButton, LinearLayout.LayoutParams(dp(145), dp(42)).apply { leftMargin = dp(8) })
-        val stream = actionButton("↗  TRANSMITIR", panel2, muted) { }
+        footer.addView(recordButton, LinearLayout.LayoutParams(dp(154), dp(46)).apply { leftMargin = dp(9) })
+        val stream = actionButton("↗   TRANSMITIR", panel2, muted) { }
         stream.isEnabled = false
-        footer.addView(stream, LinearLayout.LayoutParams(dp(145), dp(42)).apply { leftMargin = dp(8) })
-        footer.addView(label("GRAVAÇÃO E LIVE: PRÓXIMA ETAPA", 10, muted, false).apply {
+        footer.addView(stream, LinearLayout.LayoutParams(dp(154), dp(46)).apply { leftMargin = dp(9) })
+        footer.addView(label("STREAMING  •  EM DESENVOLVIMENTO", 9, muted, true).apply {
             gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
-        }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        root.addView(footer, LinearLayout.LayoutParams(-1, dp(52)))
+        }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        root.addView(footer, LinearLayout.LayoutParams(-1, dp(58)))
         setContentView(root)
     }
 
     private fun buildScenesPanel(): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(panel)
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = rounded(panel, 14)
         }
-        box.addView(label("CENAS", 12, white, true), LinearLayout.LayoutParams(-1, dp(30)))
+        box.addView(label("CENAS", 11, white, true), LinearLayout.LayoutParams(-1, dp(28)))
         sceneList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        addSceneRow("Cena 1", true)
+        addSceneRow("Cena principal", true)
         box.addView(sceneList)
-        box.addView(actionButton("+  Adicionar cena", panel2, white) {
+        box.addView(actionButton("+   Nova cena", panel2, white) {
             sceneCount++
             addSceneRow("Cena $sceneCount", false)
-        }, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(8) })
-        val spacer = View(this)
-        box.addView(spacer, LinearLayout.LayoutParams(1, 0, 1f))
-        box.addView(label("FONTES", 12, white, true), LinearLayout.LayoutParams(-1, dp(30)))
-        box.addView(label("▣  Captura de tela\n\nA fonte será ativada ao iniciar a captura.", 11, muted, false))
-        box.addView(actionButton("+  Adicionar fonte", panel2, white) {
+        }, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(7) })
+        box.addView(space(1, 0), LinearLayout.LayoutParams(1, 0, 1f))
+        box.addView(label("FONTES", 11, white, true), LinearLayout.LayoutParams(-1, dp(30)))
+        val sourceCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = rounded(panel2, 10)
+        }
+        sourceCard.addView(label("▣   Captura de tela", 11, white, true))
+        sourceCard.addView(label("Fonte do dispositivo", 9, muted, false), LinearLayout.LayoutParams(-1, dp(22)))
+        box.addView(sourceCard, LinearLayout.LayoutParams(-1, dp(58)))
+        box.addView(label("A captura será ativada após a permissão do Android.", 9, muted, false).apply {
+            setPadding(dp(2), dp(8), dp(2), dp(4))
+        })
+        box.addView(actionButton("+   Adicionar fonte", panel2, white) {
             status.text = "CAPTURA DE TELA É A FONTE DISPONÍVEL"
-        }, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(8) })
+        }, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(5) })
         return box
     }
 
     private fun addSceneRow(name: String, selected: Boolean) {
-        val row = label("▰  $name", 12, if (selected) white else muted, selected).apply {
-            setPadding(dp(8), dp(10), dp(4), dp(10))
-            setBackgroundColor(if (selected) Color.rgb(48, 70, 105) else Color.TRANSPARENT)
+        val row = label("▰   $name", 11, if (selected) white else muted, true).apply {
+            setPadding(dp(10), dp(8), dp(6), dp(8))
+            background = rounded(if (selected) accentDark else Color.TRANSPARENT, 9)
         }
-        sceneList.addView(row, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(4) })
+        sceneList.addView(row, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(5) })
     }
 
     private fun buildMixerPanel(): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(panel)
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = rounded(panel, 14)
         }
-        box.addView(label("MIXER DE ÁUDIO", 12, white, true), LinearLayout.LayoutParams(-1, dp(30)))
-        box.addView(label("Áudio do dispositivo", 12, white, true))
-        box.addView(label("—  Sem sinal", 10, muted, false), LinearLayout.LayoutParams(-1, dp(28)))
-        box.addView(label("Microfone", 12, white, true), LinearLayout.LayoutParams(-1, dp(28)))
-        box.addView(label("—  Não conectado", 10, muted, false), LinearLayout.LayoutParams(-1, dp(28)))
-        val divider = View(this).apply { setBackgroundColor(panel2) }
-        box.addView(divider, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(10); bottomMargin = dp(10) })
-        box.addView(label("CONTROLES", 12, white, true), LinearLayout.LayoutParams(-1, dp(30)))
-        box.addView(label("Resolução\nAutomática (tela)", 11, muted, false), LinearLayout.LayoutParams(-1, dp(44)))
-        box.addView(label("Renderizador\nOpenGL ES", 11, muted, false), LinearLayout.LayoutParams(-1, dp(44)))
-        box.addView(label("Processamento\nRust • arm64", 11, muted, false), LinearLayout.LayoutParams(-1, dp(44)))
-        box.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        box.addView(label("ÁUDIO E ENCODERS\nAINDA NÃO IMPLEMENTADOS", 9, muted, true))
+        box.addView(label("MIXER DE ÁUDIO", 11, white, true), LinearLayout.LayoutParams(-1, dp(28)))
+        addMixerChannel(box, "Áudio do dispositivo", "Sem sinal")
+        addMixerChannel(box, "Microfone", "Não conectado")
+        box.addView(space(1, dp(1)).apply { setBackgroundColor(panel3) },
+            LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(9); bottomMargin = dp(9) })
+        box.addView(label("CONFIGURAÇÕES", 11, white, true), LinearLayout.LayoutParams(-1, dp(28)))
+        addSetting(box, "Resolução", "Automática")
+        addSetting(box, "Renderizador", "OpenGL ES 3.0")
+        addSetting(box, "Processamento", "Rust  •  arm64")
+        box.addView(space(1, 0), LinearLayout.LayoutParams(1, 0, 1f))
+        val badge = label("MODO DE CAPTURA\nTELA DO ANDROID", 9, accent, true).apply {
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            background = rounded(panel2, 9)
+        }
+        box.addView(badge, LinearLayout.LayoutParams(-1, dp(48)))
         return box
+    }
+
+    private fun addMixerChannel(parent: LinearLayout, title: String, state: String) {
+        val channel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(5), 0, dp(5))
+        }
+        channel.addView(label(title, 11, white, true))
+        channel.addView(label("—   $state", 10, muted, false), LinearLayout.LayoutParams(-1, dp(24)))
+        parent.addView(channel)
+    }
+
+    private fun addSetting(parent: LinearLayout, title: String, value: String) {
+        val item = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(5))
+        }
+        item.addView(label(title, 9, muted, false))
+        item.addView(label(value, 11, white, true), LinearLayout.LayoutParams(-1, dp(23)))
+        parent.addView(item)
     }
 
     private fun requestScreenCapture() {
@@ -205,10 +271,10 @@ class CaptureActivity : Activity() {
             recordingActive = false
             recordingPending = false
             recordButton.isEnabled = false
-            recordButton.text = "●  GRAVAR"
+            recordButton.text = "●   GRAVAR"
             previewPlaceholder.visibility = View.VISIBLE
-            captureButton.text = "INICIAR CAPTURA"
-            status.text = "CAPTURA PARADA"
+            captureButton.text = "▶   INICIAR CAPTURA"
+            status.text = "  CAPTURA PARADA"
             return
         }
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -228,13 +294,12 @@ class CaptureActivity : Activity() {
             captureActive = true
             recordButton.isEnabled = true
             previewPlaceholder.visibility = View.GONE
-            captureButton.text = "PARAR CAPTURA"
-            status.text = "CAPTURA ATIVA  •  RUST"
+            captureButton.text = "■   PARAR CAPTURA"
+            status.text = "  CAPTURA ATIVA  •  RUST"
         } else {
-            status.text = "PERMISSÃO DE CAPTURA NÃO CONCEDIDA"
+            status.text = "  PERMISSÃO NÃO CONCEDIDA"
         }
     }
-
 
     private fun toggleRecording() {
         if (!captureActive || recordingPending) return
@@ -251,9 +316,8 @@ class CaptureActivity : Activity() {
     override fun onStart() {
         super.onStart()
         val filter = IntentFilter(ScreenCaptureService.ACTION_RECORDING_STATE)
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(recordingReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(recordingReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else {
             @Suppress("DEPRECATION")
             registerReceiver(recordingReceiver, filter)
         }
@@ -293,9 +357,22 @@ class CaptureActivity : Activity() {
             textSize = 10f
             isAllCaps = false
             setTextColor(textColor)
-            setBackgroundColor(color)
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(color, 10)
+            stateListAnimator = null
             setOnClickListener { action() }
         }
+
+    private fun rounded(color: Int, radius: Int, strokeColor: Int? = null): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+            if (strokeColor != null) setStroke(dp(1), strokeColor)
+        }
+
+    private fun space(width: Int, height: Int): View = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(width, height)
+    }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
