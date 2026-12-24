@@ -35,6 +35,7 @@ internal class Mp4ScreenRecorder(private val context: Context) {
     val isRecording: Boolean get() = active
     val savedUri: Uri? get() = outputUri
 
+    @Synchronized
     fun start(sourceWidth: Int, sourceHeight: Int) {
         check(!active) { "A gravação já está ativa." }
         val scale = minOf(1.0, 1920.0 / sourceWidth, 1080.0 / sourceHeight)
@@ -78,6 +79,7 @@ internal class Mp4ScreenRecorder(private val context: Context) {
         }
     }
 
+    @Synchronized
     fun encode(rgba: ByteArray, sourceWidth: Int, sourceHeight: Int, timestampNs: Long) {
         val encoder = codec ?: return
         if (!active || sourceWidth < width || sourceHeight < height) return
@@ -106,6 +108,7 @@ internal class Mp4ScreenRecorder(private val context: Context) {
         drain(encoder, false)
     }
 
+    @Synchronized
     fun stop() {
         if (!active) return
         val encoder = codec
@@ -226,7 +229,7 @@ internal class Mp4ScreenRecorder(private val context: Context) {
             if (completed) {
                 val values = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
                 context.contentResolver.update(uri, values, null, null)
-            } else if (deleteOutput) {
+            } else {
                 context.contentResolver.delete(uri, null, null)
                 outputUri = null
             }
