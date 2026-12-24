@@ -47,7 +47,7 @@ class CaptureActivity : Activity() {
                 Toast.makeText(this@CaptureActivity, error, Toast.LENGTH_LONG).show()
             } else if (!recordingActive && intent.hasExtra("saved_uri")) {
                 status.text = "VÍDEO SALVO"
-                Toast.makeText(this@CaptureActivity, "Vídeo salvo em Filmes/OBS Studio", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@CaptureActivity, "Vídeo salvo na pasta Movies", Toast.LENGTH_LONG).show()
             } else if (recordingActive) {
                 status.text = "GRAVANDO  •  H.264"
             } else if (captureActive) {
