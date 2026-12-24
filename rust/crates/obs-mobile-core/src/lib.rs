@@ -2,6 +2,9 @@
 //! This crate is an incremental replacement layer; it does not claim that
 //! the upstream C/C++ OBS engine has already been fully rewritten.
 
+#[cfg(target_os = "android")]
+mod android_jni;
+
 pub mod capture;
 pub mod gpu;
 pub mod media;
