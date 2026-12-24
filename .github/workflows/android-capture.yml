@@ -1,0 +1,63 @@
+name: Android capture adapter
+
+on:
+  push:
+    paths:
+      - "android/**"
+      - "rust/**"
+      - ".github/workflows/android-capture.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - "rust/**"
+      - ".github/workflows/android-capture.yml"
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Rust native library
+        working-directory: rust
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
+        run: |
+          cargo ndk --target aarch64-linux-android --platform 26 --output-dir ../android/app/src/main/jniLibs build --release -p obs-mobile-core
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Assemble Android app
+        working-directory: android
+        run: gradle assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: obs-studio-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
