@@ -42,6 +42,7 @@ class ScreenCaptureService : Service() {
     private var workerHandler: Handler? = null
     private var nativeStarted = false
     private var reusableRgba: ByteArray? = null
+    private var reusableRow: ByteArray? = null
     private var captureWidth = 0
     private var captureHeight = 0
     private var recorder: Mp4ScreenRecorder? = null
@@ -76,11 +77,11 @@ class ScreenCaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START_RECORDING -> {
-                startRecording()
+                workerHandler?.post { startRecording() } ?: sendRecordingState(false, "A captura ainda está iniciando.")
                 return START_NOT_STICKY
             }
             ACTION_STOP_RECORDING -> {
-                stopRecording()
+                workerHandler?.post { stopRecording() }
                 return START_NOT_STICKY
             }
         }
@@ -149,8 +150,12 @@ class ScreenCaptureService : Service() {
         val height = image.height
         if (pixelStride != 4 || rowStride < width * pixelStride) return
 
-        val row = ByteArray(width * 4)
         val requiredSize = width * height * 4
+        var row = reusableRow
+        if (row == null || row.size != width * 4) {
+            row = ByteArray(width * 4)
+            reusableRow = row
+        }
         var rgba = reusableRgba
         if (rgba == null || rgba.size != requiredSize) {
             rgba = ByteArray(requiredSize)
@@ -219,6 +224,7 @@ class ScreenCaptureService : Service() {
         worker = null
         workerHandler = null
         reusableRgba = null
+        reusableRow = null
         captureWidth = 0
         captureHeight = 0
     }
