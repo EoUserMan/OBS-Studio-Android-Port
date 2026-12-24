@@ -1,0 +1,39 @@
+name: Import OBS Studio source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout destination repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Import upstream OBS Studio files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/obsproject/obs-studio.git /tmp/obs-studio
+
+          # Copy the upstream source tree while keeping this import workflow.
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/workflows/import-obs.yml' \
+            /tmp/obs-studio/ ./
+
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes to import."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Import upstream OBS Studio source"
+          git push origin HEAD:${GITHUB_REF_NAME}
