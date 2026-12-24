@@ -36,6 +36,7 @@ class ScreenCaptureService : Service() {
     private var worker: HandlerThread? = null
     private var workerHandler: Handler? = null
     private var nativeStarted = false
+    private var reusableRgba: ByteArray? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -129,7 +130,12 @@ class ScreenCaptureService : Service() {
         if (pixelStride != 4 || rowStride < width * pixelStride) return
 
         val row = ByteArray(width * 4)
-        val rgba = ByteArray(width * height * 4)
+        val requiredSize = width * height * 4
+        var rgba = reusableRgba
+        if (rgba == null || rgba.size != requiredSize) {
+            rgba = ByteArray(requiredSize)
+            reusableRgba = rgba
+        }
         for (y in 0 until height) {
             buffer.position(y * rowStride)
             buffer.get(row, 0, row.size)
@@ -154,6 +160,7 @@ class ScreenCaptureService : Service() {
         worker?.quitSafely()
         worker = null
         workerHandler = null
+        reusableRgba = null
     }
 
     private fun createNotificationChannel() {
