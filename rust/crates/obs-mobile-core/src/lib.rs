@@ -4,10 +4,12 @@
 
 pub mod media;
 pub mod pipeline;
+pub mod render;
 pub mod scene;
 
 pub use media::{AudioFormat, AudioFrame, PixelFormat, VideoFrame};
 pub use pipeline::{EngineState, Pipeline, PipelineError};
+pub use render::{RenderError, Transform, composite_rgba};
 pub use scene::{Scene, SceneError, SceneId, SceneItem, Source, SourceId, SourceKind};
 
 /// ABI version exposed to the future Android JNI/NDK bridge.
