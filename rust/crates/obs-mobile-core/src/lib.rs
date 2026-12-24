@@ -2,11 +2,15 @@
 //! This crate is an incremental replacement layer; it does not claim that
 //! the upstream C/C++ OBS engine has already been fully rewritten.
 
+pub mod capture;
+pub mod gpu;
 pub mod media;
 pub mod pipeline;
 pub mod render;
 pub mod scene;
 
+pub use capture::{CaptureError, CaptureState, CaptureStats, ScreenCapture};
+pub use gpu::{GpuBackend, GpuCapabilities, GpuConfig, GpuSelectionError, select_backend};
 pub use media::{AudioFormat, AudioFrame, PixelFormat, VideoFrame};
 pub use pipeline::{EngineState, Pipeline, PipelineError};
 pub use render::{RenderError, Transform, composite_rgba};
