@@ -5,7 +5,6 @@ on:
 
 permissions:
   contents: write
-  workflows: write
 
 jobs:
   import:
@@ -16,16 +15,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Import upstream OBS Studio files
+      - name: Import upstream OBS Studio source
         shell: bash
         run: |
           set -euo pipefail
           git clone --depth 1 https://github.com/obsproject/obs-studio.git /tmp/obs-studio
 
-          # Copy the upstream source tree while keeping this import workflow.
+          # GitHub's automatic token cannot push workflow files.
+          # Keep this importer and omit upstream workflow definitions.
           rsync -a --delete \
             --exclude='.git/' \
-            --exclude='.github/workflows/import-obs.yml' \
+            --exclude='.github/workflows/' \
             /tmp/obs-studio/ ./
 
           git add -A
@@ -36,5 +36,5 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Import upstream OBS Studio source"
+          git commit -m "Import upstream OBS Studio source (excluding upstream workflows)"
           git push origin HEAD:${GITHUB_REF_NAME}
