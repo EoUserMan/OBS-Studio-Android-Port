@@ -13,7 +13,7 @@ pub use scene::{Scene, SceneError, SceneId, SceneItem, Source, SourceId, SourceK
 /// ABI version exposed to the future Android JNI/NDK bridge.
 pub const ABI_VERSION: u32 = 1;
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn obs_mobile_abi_version() -> u32 {
     ABI_VERSION
 }
