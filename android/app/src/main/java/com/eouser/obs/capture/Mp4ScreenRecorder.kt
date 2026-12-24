@@ -209,6 +209,7 @@ internal class Mp4ScreenRecorder(private val context: Context) {
 
     private fun cleanup(deleteOutput: Boolean) {
         active = false
+        val completed = muxerStarted && !deleteOutput
         try { codec?.stop() } catch (_: Throwable) {}
         try { codec?.release() } catch (_: Throwable) {}
         codec = null
@@ -219,14 +220,14 @@ internal class Mp4ScreenRecorder(private val context: Context) {
         try { outputDescriptor?.close() } catch (_: Throwable) {}
         outputDescriptor = null
         outputUri?.let { uri ->
-            if (deleteOutput || !muxerStarted) {
-                if (deleteOutput) context.contentResolver.delete(uri, null, null)
-            } else {
+            if (completed) {
                 val values = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
                 context.contentResolver.update(uri, values, null, null)
+            } else if (deleteOutput) {
+                context.contentResolver.delete(uri, null, null)
+                outputUri = null
             }
         }
-        if (deleteOutput) outputUri = null
         baseTimestampNs = -1L
         lastPtsUs = -1L
     }
