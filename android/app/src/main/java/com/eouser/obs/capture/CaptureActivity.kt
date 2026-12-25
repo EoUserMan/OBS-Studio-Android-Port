@@ -416,7 +416,7 @@ class CaptureActivity : Activity() {
         addSettingButton(box, "FPS", "fps", arrayOf("24", "30", "60"))
         addSettingButton(box, "Taxa de bits", "bitrate", arrayOf("1500 kb/s", "2500 kb/s", "4000 kb/s", "6000 kb/s", "8000 kb/s"))
         addSettingButton(box, "Qualidade", "quality", arrayOf("Econômica", "Equilibrada", "Alta"))
-        addSettingButton(box, "Renderizador", "renderer", arrayOf("OpenGL ES 3.0", "CPU (compatibilidade)"))
+        addSettingButton(box, "Renderizador", "renderer", arrayOf("OpenGL ES 3.0"))
         box.addView(space(1, 0), LinearLayout.LayoutParams(1, 0, 1f))
         box.addView(label("Aplicado na próxima transmissão.", 9, muted, false))
         return box
@@ -430,6 +430,20 @@ class CaptureActivity : Activity() {
             val selected = settingsPrefs.getString(key, defaults[key])
             AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(options, options.indexOf(selected).coerceAtLeast(0)) { dialog, which ->
                 settingsPrefs.edit().putString(key, options[which]).apply()
+                if (key == "quality") {
+                    val qualityBitrate = when (options[which]) {
+                        "Econômica" -> "1500 kb/s"
+                        "Alta" -> "8000 kb/s"
+                        else -> "4000 kb/s"
+                    }
+                    settingsPrefs.edit().putString("bitrate", qualityBitrate).apply()
+                    for (i in 0 until parent.childCount) {
+                        val child = parent.getChildAt(i)
+                        if (child.tag == "bitrate" && child is Button) {
+                            child.text = "Taxa de bits  •  $qualityBitrate  ▾"
+                        }
+                    }
+                }
                 val resolution = if (key == "resolution") options[which] else settingsPrefs.getString("resolution", "Automática")
                 val fps = if (key == "fps") options[which].toIntOrNull() ?: 30 else settingsPrefs.getString("fps", "30")?.toIntOrNull() ?: 30
                 val bitrateText = if (key == "bitrate") options[which] else settingsPrefs.getString("bitrate", "2500 kb/s")
@@ -442,6 +456,7 @@ class CaptureActivity : Activity() {
             }.setNegativeButton("FECHAR", null).show()
         }
         button.textSize = 8f
+        button.tag = key
         parent.addView(button, LinearLayout.LayoutParams(-1, dp(27)).apply { bottomMargin = dp(3) })
     }
 
