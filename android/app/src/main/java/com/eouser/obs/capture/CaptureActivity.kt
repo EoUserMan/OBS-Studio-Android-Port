@@ -520,7 +520,8 @@ class CaptureActivity : Activity() {
     private fun addSettingButton(parent: LinearLayout, title: String, key: String, options: Array<String>) {
         val defaults = mapOf("resolution" to "Automática", "fps" to "30", "bitrate" to "2500 kb/s", "quality" to "Equilibrada")
         val current = settingsPrefs.getString(key, defaults[key]).orEmpty()
-        val button = actionButton(title + "  •  " + current + "  ▾", panel2, white) {
+        lateinit var button: Button
+        button = actionButton(title + "  •  " + current + "  ▾", panel2, white) {
             val selected = settingsPrefs.getString(key, defaults[key]).orEmpty()
             val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             lateinit var dialog: Dialog
