@@ -1,6 +1,8 @@
 package com.eouser.obs.capture
+
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -9,58 +11,192 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.ScrollView
+import android.widget.TextView
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
 
 class AccountsActivity : Activity() {
+    companion object {
+        private const val WEB_CLIENT_ID = "879481206611-2f4bdjsjhooivli4adj8t43kt540i3bt.apps.googleusercontent.com"
+        private const val YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube"
+        private const val REQUEST_GOOGLE = 7101
+        private const val REQUEST_YOUTUBE = 7102
+        private const val PREFS = "obs_google_accounts"
+    }
+
     private val bg = Color.rgb(12, 14, 19)
     private val panel = Color.rgb(22, 25, 33)
     private val panel2 = Color.rgb(30, 34, 44)
     private val white = Color.rgb(241, 244, 250)
     private val muted = Color.rgb(147, 157, 176)
     private val accent = Color.rgb(83, 139, 255)
+    private lateinit var googleStatus: TextView
+    private lateinit var youtubeStatus: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(16), dp(20), dp(16)); setBackgroundColor(bg) }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            setBackgroundColor(bg)
+        }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val heading = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         heading.addView(txt("Contas e destinos", 23, white, true))
-        heading.addView(txt("CONECTE SUAS PLATAFORMAS DE TRANSMISSÃO", 9, muted, true))
+        heading.addView(txt("AUTENTICAÇÃO E SAÍDA DE TRANSMISSÃO", 9, muted, true))
         header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(btn("VOLTAR", panel2, white) { finish() })
         root.addView(header, LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(12) })
-        root.addView(section("YOUTUBE"))
-        root.addView(card("YouTube", "Login dedicado do YouTube", "Autorizar o canal e os recursos de transmissão.", "CONECTAR COM YOUTUBE") { setup("YouTube", "Configure OAuth Client ID e habilite YouTube Data API v3 e YouTube Live Streaming API no Google Cloud Console.") })
-        root.addView(card("Google", "Entrar com sua conta Google", "Autenticação Google separada; o YouTube exige consentimento próprio.", "ENTRAR COM GOOGLE") { setup("Google", "Configure Google Identity Services e um OAuth Client ID para com.eouser.obs. O acesso ao YouTube exige escopos e consentimento explícito.") })
-        root.addView(section("OUTRAS PLATAFORMAS").apply { setPadding(0, dp(16), 0, dp(7)) })
-        root.addView(card("Twitch", "Conectar conta Twitch", "OAuth para identificar o canal e autorizar recursos.", "CONFIGURAR TWITCH") { setup("Twitch", "Registre o app no Twitch Developer Console e configure Client ID, redirect URI e escopos.") })
-        root.addView(card("Facebook Live", "Conectar conta Meta", "Permissões de transmissão dependem da aprovação da Meta.", "CONFIGURAR META") { setup("Facebook Live", "É necessário aplicativo Meta aprovado, OAuth redirect URI e permissões de Live Video.") })
-        root.addView(card("Kick", "Conectar conta Kick", "Integração depende da API e das permissões oficiais disponíveis.", "CONFIGURAR KICK") { setup("Kick", "A integração depende de credenciais oficiais e endpoints de transmissão disponibilizados pela Kick.") })
-        root.addView(card("RTMP personalizado", "Servidor próprio", "Destino RTMP/RTMPS para um servidor compatível.", "CONFIGURAR RTMP") { setup("RTMP", "O formulário de destino será conectado ao encoder quando o pipeline de transmissão estiver pronto. Não insira chaves nesta versão.") })
+
+        root.addView(section("CONTAS GOOGLE"))
+        val googleCard = card("Conta Google", "Login Google independente", "Autentica a conta e identifica o usuário. Não concede acesso ao canal do YouTube.", "ENTRAR COM GOOGLE") { startGoogleLogin(false) }
+        googleStatus = txt("", 10, muted, false)
+        googleCard.addView(googleStatus)
+        root.addView(googleCard)
+
+        val youtubeCard = card("YouTube", "Autorizar o canal para o OBS Android", "Solicita consentimento separado para gerenciar recursos do YouTube e transmissões ao vivo.", "CONECTAR COM YOUTUBE") { startGoogleLogin(true) }
+        youtubeStatus = txt("", 10, muted, false)
+        youtubeCard.addView(youtubeStatus)
+        root.addView(youtubeCard)
+
+        root.addView(section("DESTINOS DISPONÍVEIS").apply { setPadding(0, dp(16), 0, dp(8)) })
+        root.addView(card("RTMP / RTMPS personalizado", "Servidor de transmissão próprio", "Configure um endereço RTMP e uma chave de transmissão quando o encoder estiver integrado.", "CONFIGURAR RTMP") {
+            AlertDialog.Builder(this).setTitle("RTMP ainda não disponível")
+                .setMessage("A tela de destino está planejada, mas o pipeline de transmissão/encoder ainda não foi integrado. Nenhuma transmissão será iniciada nesta versão.")
+                .setPositiveButton("ENTENDI", null).show()
+        })
+        root.addView(card("Twitch", "Planejado para uma atualização futura", "A integração com Twitch será adicionada depois.", "INDISPONÍVEL").apply {
+            getChildAt(childCount - 1).isEnabled = false
+        })
+        root.addView(txt("Kick e Facebook Live não fazem parte dos destinos do OBS Android.", 10, muted, false).apply {
+            setPadding(0, dp(8), 0, 0)
+        })
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(txt("Nenhuma conta conectada. O estado só muda após autenticação real.", 10, muted, false))
-        val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
-        setContentView(scroll)
+        root.addView(txt("A autenticação Google é real. A transmissão ainda depende do encoder e do envio RTMP.", 10, muted, false))
+
+        setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
+        refreshStatuses()
     }
 
-    private fun section(value: String) = txt(value, 11, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) }
-    private fun card(name: String, subtitle: String, detail: String, action: String, callback: () -> Unit): View {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(10), dp(13), dp(10)); background = rounded(panel, 13) }
+    private fun startGoogleLogin(forYouTube: Boolean) {
+        val builder = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+        if (forYouTube) {
+            builder.requestScopes(com.google.android.gms.common.api.Scope(YOUTUBE_SCOPE))
+            builder.requestServerAuthCode(WEB_CLIENT_ID, true)
+        }
+        val client = GoogleSignIn.getClient(this, builder.build())
+        startActivityForResult(client.signInIntent, if (forYouTube) REQUEST_YOUTUBE else REQUEST_GOOGLE)
+    }
+
+    @Deprecated("Google Play Services sign-in result callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_GOOGLE && requestCode != REQUEST_YOUTUBE) return
+        if (resultCode != RESULT_OK || data == null) {
+            showAuthError("A autorização foi cancelada ou não foi concluída.")
+            return
+        }
+        try {
+            val account = GoogleSignIn.getSignedInAccountFromIntent(data)
+                .getResult(ApiException::class.java)
+            if (requestCode == REQUEST_GOOGLE) {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString("google_email", account.email ?: "")
+                    .putString("google_name", account.displayName ?: "")
+                    .apply()
+                refreshStatuses()
+                AlertDialog.Builder(this).setTitle("Google conectado")
+                    .setMessage("Conta autenticada: ${account.email ?: account.displayName ?: "Conta Google"}\n\nEste login não concede acesso ao YouTube.")
+                    .setPositiveButton("OK", null).show()
+            } else {
+                handleYouTubeAuthorization(account)
+            }
+        } catch (e: ApiException) {
+            showAuthError("Falha no Google Sign-In (código ${e.statusCode}). Confira o OAuth Client Android, o SHA-1 e se a conta está na lista de testadores.")
+        } catch (e: Exception) {
+            showAuthError("Não foi possível concluir a autenticação: ${e.localizedMessage ?: "erro desconhecido"}")
+        }
+    }
+
+    private fun handleYouTubeAuthorization(account: GoogleSignInAccount) {
+        val authCode = account.serverAuthCode
+        if (authCode.isNullOrBlank()) {
+            showAuthError("O Google não retornou o código de autorização do YouTube. Tente novamente e confira o Web Client ID.")
+            return
+        }
+        // The one-time authorization code is deliberately not saved or logged.
+        // A secure backend must exchange it for refresh/access tokens.
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putString("youtube_email", account.email ?: "")
+            .putBoolean("youtube_consent_granted", true)
+            .apply()
+        refreshStatuses()
+        AlertDialog.Builder(this).setTitle("YouTube autorizado")
+            .setMessage("Consentimento concedido para ${account.email ?: "a conta Google selecionada"}.\n\nO código de autorização é temporário e não foi armazenado. Para manter a conexão e iniciar lives, ainda será necessário um backend seguro para trocar esse código por tokens e o encoder/RTMP do OBS Android.")
+            .setPositiveButton("OK", null).show()
+    }
+
+    private fun refreshStatuses() {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val googleEmail = prefs.getString("google_email", null)
+        val youtubeEmail = prefs.getString("youtube_email", null)
+        googleStatus.text = if (!googleEmail.isNullOrBlank()) "Conectado: $googleEmail" else "Não conectado"
+        youtubeStatus.text = if (!youtubeEmail.isNullOrBlank() && prefs.getBoolean("youtube_consent_granted", false))
+            "Consentimento concedido: $youtubeEmail" else "YouTube não autorizado"
+    }
+
+    private fun showAuthError(message: String) {
+        AlertDialog.Builder(this).setTitle("Não foi possível conectar")
+            .setMessage(message).setPositiveButton("OK", null).show()
+    }
+
+    private fun section(value: String) = txt(value, 11, accent, true).apply {
+        setPadding(0, dp(8), 0, dp(8))
+    }
+
+    private fun card(name: String, subtitle: String, detail: String, action: String, callback: () -> Unit): LinearLayout {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(10), dp(13), dp(10))
+            background = rounded(panel, 13)
+        }
         box.addView(txt(name, 15, white, true))
         box.addView(txt(subtitle, 10, white, true))
         box.addView(txt(detail, 9, muted, false).apply { setPadding(0, dp(4), 0, dp(7)) })
         box.addView(btn(action, panel2, white, callback), LinearLayout.LayoutParams(-1, dp(36)))
-        box.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) }
+        box.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
         return box
     }
-    private fun setup(provider: String, detail: String) {
-        AlertDialog.Builder(this).setTitle(provider + " ainda não configurado").setMessage(detail + "\n\nA tela está preparada, mas a conexão não será simulada. São necessárias credenciais oficiais e o fluxo OAuth de retorno.").setPositiveButton("ENTENDI", null).show()
+
+    private fun txt(value: String, size: Int, color: Int, bold: Boolean) = TextView(this).apply {
+        text = value
+        textSize = size.toFloat()
+        setTextColor(color)
+        if (bold) setTypeface(typeface, Typeface.BOLD)
     }
-    private fun txt(value: String, size: Int, color: Int, bold: Boolean) = TextView(this).apply { text = value; textSize = size.toFloat(); setTextColor(color); if (bold) setTypeface(typeface, Typeface.BOLD) }
-    private fun btn(value: String, color: Int, textColor: Int, callback: () -> Unit) = Button(this).apply { text = value; textSize = 9f; isAllCaps = false; setTextColor(textColor); typeface = Typeface.DEFAULT_BOLD; background = rounded(color, 9); stateListAnimator = null; setOnClickListener { callback() } }
-    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
+
+    private fun btn(value: String, color: Int, textColor: Int, callback: () -> Unit) = Button(this).apply {
+        text = value
+        textSize = 9f
+        isAllCaps = false
+        setTextColor(textColor)
+        typeface = Typeface.DEFAULT_BOLD
+        background = rounded(color, 9)
+        stateListAnimator = null
+        setOnClickListener { callback() }
+    }
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 }
