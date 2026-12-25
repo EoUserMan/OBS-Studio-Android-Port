@@ -60,6 +60,7 @@ pub struct ObsEngine {
     output: OutputConfig,
     audio_mixer: AudioMixer,
     source_visuals: BTreeMap<u64, VideoFrame>,
+    source_positions: BTreeMap<u64, (f32, f32)>,
 }
 
 impl ObsEngine {
@@ -92,7 +93,7 @@ impl ObsEngine {
         let before = scene.sources.len();
         scene.sources.retain(|id| *id != source_id);
         let removed = scene.sources.len() != before;
-        if removed { self.sources.remove(&source_id); self.source_visuals.remove(&source_id); }
+        if removed { self.sources.remove(&source_id); self.source_visuals.remove(&source_id); self.source_positions.remove(&source_id); }
         removed
     }
     pub fn set_source_enabled(&mut self, source_id: u64, enabled: bool) -> bool {
@@ -103,6 +104,7 @@ impl ObsEngine {
         for source_id in scene.sources {
             self.sources.remove(&source_id);
             self.source_visuals.remove(&source_id);
+            self.source_positions.remove(&source_id);
         }
         if self.active_scene == Some(scene_id) {
             self.active_scene = self.scenes.keys().next().copied();
@@ -121,6 +123,12 @@ impl ObsEngine {
         self.output = config; true
     }
     pub fn output(&self) -> OutputConfig { self.output }
+
+    pub fn set_source_position(&mut self, source_id: u64, x: f32, y: f32) -> bool {
+        if !x.is_finite() || !y.is_finite() || !self.sources.contains_key(&source_id) { return false; }
+        self.source_positions.insert(source_id, (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)));
+        true
+    }
 
     pub fn set_source_visual(&mut self, source_id: u64, frame: VideoFrame) -> bool {
         if frame.format != PixelFormat::Rgba8888 || !frame.is_well_formed()
@@ -147,9 +155,11 @@ impl ObsEngine {
             let height = visual.height.get() as f32 * scale / output.height.get() as f32;
             let slot_x = 0.04 + (slot % 2.0) * 0.48;
             let slot_y = 0.04 + (slot / 2.0).floor() * 0.30;
+            let (position_x, position_y) = self.source_positions.get(source_id).copied()
+                .unwrap_or((slot_x + (0.44 - width) * 0.5, slot_y + (0.26 - height) * 0.5));
             let transform = Transform {
-                x: slot_x + (0.44 - width) * 0.5,
-                y: slot_y + (0.26 - height) * 0.5,
+                x: position_x,
+                y: position_y,
                 width, height, rotation_degrees: 0.0, opacity: 1.0,
             };
             let _ = composite_rgba(&mut output.data, output.width.get(), output.height.get(), visual, transform);
