@@ -61,6 +61,7 @@ pub struct ObsEngine {
     audio_mixer: AudioMixer,
     source_visuals: BTreeMap<u64, VideoFrame>,
     source_positions: BTreeMap<u64, (f32, f32)>,
+    source_sizes: BTreeMap<u64, (u32, u32)>,
 }
 
 impl ObsEngine {
@@ -93,7 +94,7 @@ impl ObsEngine {
         let before = scene.sources.len();
         scene.sources.retain(|id| *id != source_id);
         let removed = scene.sources.len() != before;
-        if removed { self.sources.remove(&source_id); self.source_visuals.remove(&source_id); self.source_positions.remove(&source_id); }
+        if removed { self.sources.remove(&source_id); self.source_visuals.remove(&source_id); self.source_positions.remove(&source_id); self.source_sizes.remove(&source_id); }
         removed
     }
     pub fn set_source_enabled(&mut self, source_id: u64, enabled: bool) -> bool {
@@ -130,6 +131,13 @@ impl ObsEngine {
         true
     }
 
+    pub fn set_source_transform(&mut self, source_id: u64, x: f32, y: f32, width: u32, height: u32) -> bool {
+        if !x.is_finite() || !y.is_finite() || width == 0 || height == 0 || !self.sources.contains_key(&source_id) { return false; }
+        self.source_positions.insert(source_id, (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0)));
+        self.source_sizes.insert(source_id, (width, height));
+        true
+    }
+
     pub fn set_source_visual(&mut self, source_id: u64, frame: VideoFrame) -> bool {
         if frame.format != PixelFormat::Rgba8888 || !frame.is_well_formed()
             || !self.sources.contains_key(&source_id) { return false; }
@@ -151,12 +159,15 @@ impl ObsEngine {
             let max_height_px = output.height.get() as f32 * 0.26;
             let scale = (max_width_px / visual.width.get() as f32)
                 .min(max_height_px / visual.height.get() as f32);
-            let width = visual.width.get() as f32 * scale / output.width.get() as f32;
-            let height = visual.height.get() as f32 * scale / output.height.get() as f32;
+            let default_width = visual.width.get() as f32 * scale / output.width.get() as f32;
+            let default_height = visual.height.get() as f32 * scale / output.height.get() as f32;
             let slot_x = 0.04 + (slot % 2.0) * 0.48;
             let slot_y = 0.04 + (slot / 2.0).floor() * 0.30;
             let (position_x, position_y) = self.source_positions.get(source_id).copied()
-                .unwrap_or((slot_x + (0.44 - width) * 0.5, slot_y + (0.26 - height) * 0.5));
+                .unwrap_or((slot_x + (0.44 - default_width) * 0.5, slot_y + (0.26 - default_height) * 0.5));
+            let (width, height) = self.source_sizes.get(source_id).map(|(w, h)| {
+                (*w as f32 / output.width.get() as f32, *h as f32 / output.height.get() as f32)
+            }).unwrap_or((default_width, default_height));
             let transform = Transform {
                 x: position_x,
                 y: position_y,
