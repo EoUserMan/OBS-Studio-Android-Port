@@ -55,6 +55,7 @@ class CaptureActivity : Activity() {
                 val state = intent.getStringExtra(RtmpStreamingService.EXTRA_STATUS).orEmpty()
                 val message = intent.getStringExtra(RtmpStreamingService.EXTRA_ERROR).orEmpty()
                 streamButton.text = if (state == "live" || state == "connecting") "■  PARAR LIVE" else "↗  TRANSMITIR"
+                if (::mixerDeviceState.isInitialized) mixerDeviceState.text = if (state == "live") "●  Áudio interno enviado à live" else "—   " + if (state == "error") "Falha na captura" else "Aguardando captura"
                 status.text = when (state) { "live" -> "  AO VIVO"; "connecting" -> "  CONECTANDO"; "error" -> "  ERRO NA LIVE"; else -> if (captureActive) "  CAPTURA ATIVA  •  RUST" else "  PRONTO" }
                 if (message.isNotBlank()) Toast.makeText(this@CaptureActivity, message, Toast.LENGTH_LONG).show()
                 return
@@ -368,11 +369,12 @@ class CaptureActivity : Activity() {
     private fun addSettingButton(parent: LinearLayout, title: String, key: String, options: Array<String>) {
         val defaults = mapOf("resolution" to "Automática", "fps" to "30", "bitrate" to "2500 kb/s", "quality" to "Equilibrada", "renderer" to "OpenGL ES 3.0")
         val current = settingsPrefs.getString(key, defaults[key]).orEmpty()
-        val button = actionButton(title + "  •  " + current + "  ▾", panel2, white) {
+        lateinit var button: Button
+        button = actionButton(title + "  •  " + current + "  ▾", panel2, white) {
             val selected = settingsPrefs.getString(key, defaults[key])
             AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(options, options.indexOf(selected).coerceAtLeast(0)) { dialog, which ->
                 settingsPrefs.edit().putString(key, options[which]).apply()
-                (it as Button).text = title + "  •  " + options[which] + "  ▾"
+                button.text = title + "  •  " + options[which] + "  ▾"
                 dialog.dismiss()
             }.setNegativeButton("FECHAR", null).show()
         }
@@ -409,6 +411,14 @@ class CaptureActivity : Activity() {
                     putExtra(RtmpStreamingService.EXTRA_RESULT_CODE, resultCode)
                     putExtra(RtmpStreamingService.EXTRA_RESULT_DATA, data)
                     putExtra(RtmpStreamingService.EXTRA_URL, url)
+                    val prefs = getSharedPreferences("obs_encoder_settings", MODE_PRIVATE)
+                    putExtra(RtmpStreamingService.EXTRA_FPS, prefs.getString("fps", "30")?.toIntOrNull() ?: 30)
+                    putExtra(RtmpStreamingService.EXTRA_BITRATE, when (prefs.getString("bitrate", "2500 kb/s")) {
+                        "1500 kb/s" -> 1_500_000; "4000 kb/s" -> 4_000_000; "6000 kb/s" -> 6_000_000; "8000 kb/s" -> 8_000_000; else -> 2_500_000
+                    })
+                    val resolution = prefs.getString("resolution", "Automática")
+                    putExtra(RtmpStreamingService.EXTRA_WIDTH, if (resolution == "1280 × 720") 1280 else if (resolution == "1920 × 1080") 1920 else 0)
+                    putExtra(RtmpStreamingService.EXTRA_HEIGHT, if (resolution == "1280 × 720") 720 else if (resolution == "1920 × 1080") 1080 else 0)
                 }
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
                 streamButton.text = "■  PARAR LIVE"
