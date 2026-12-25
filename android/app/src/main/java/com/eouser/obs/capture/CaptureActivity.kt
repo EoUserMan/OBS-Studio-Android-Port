@@ -24,10 +24,13 @@ import android.opengl.GLSurfaceView
 
 class CaptureActivity : Activity() {
     private val requestCapture = 4102
+    private val requestStream = 4103
     private lateinit var preview: GLSurfaceView
     private lateinit var status: TextView
     private lateinit var captureButton: Button
     private lateinit var recordButton: Button
+    private lateinit var streamButton: Button
+    private var pendingStreamUrl: String? = null
     private lateinit var previewPlaceholder: TextView
     private lateinit var sceneList: LinearLayout
     private var captureActive = false
@@ -41,6 +44,14 @@ class CaptureActivity : Activity() {
 
     private val recordingReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == RtmpStreamingService.ACTION_STATE) {
+                val state = intent.getStringExtra(RtmpStreamingService.EXTRA_STATUS).orEmpty()
+                val message = intent.getStringExtra(RtmpStreamingService.EXTRA_ERROR).orEmpty()
+                streamButton.text = if (state == "live" || state == "connecting") "■  PARAR LIVE" else "↗  TRANSMITIR"
+                status.text = when (state) { "live" -> "  AO VIVO"; "connecting" -> "  CONECTANDO"; "error" -> "  ERRO NA LIVE"; else -> if (captureActive) "  CAPTURA ATIVA  •  RUST" else "  PRONTO" }
+                if (message.isNotBlank()) Toast.makeText(this@CaptureActivity, message, Toast.LENGTH_LONG).show()
+                return
+            }
             if (intent?.action != ScreenCaptureService.ACTION_RECORDING_STATE) return
             recordingPending = false
             recordingActive = intent.getBooleanExtra(ScreenCaptureService.EXTRA_RECORDING, false)
@@ -176,10 +187,9 @@ class CaptureActivity : Activity() {
         recordButton = actionButton("●   GRAVAR", panel2, white) { toggleRecording() }
         recordButton.isEnabled = false
         footer.addView(recordButton, LinearLayout.LayoutParams(dp(154), dp(46)).apply { leftMargin = dp(9) })
-        val stream = actionButton("↗   TRANSMITIR", panel2, muted) { }
-        stream.isEnabled = false
-        footer.addView(stream, LinearLayout.LayoutParams(dp(154), dp(46)).apply { leftMargin = dp(9) })
-        footer.addView(label("STREAMING  •  EM DESENVOLVIMENTO", 9, muted, true).apply {
+        streamButton = actionButton("↗   TRANSMITIR", accentDark, white) { showStreamDialog() }
+        footer.addView(streamButton, LinearLayout.LayoutParams(dp(154), dp(46)).apply { leftMargin = dp(9) })
+        footer.addView(label("RTMP  •  H.264", 9, muted, true).apply {
             gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
         }, LinearLayout.LayoutParams(0, dp(46), 1f))
         root.addView(footer, LinearLayout.LayoutParams(-1, dp(58)))
@@ -345,6 +355,24 @@ class CaptureActivity : Activity() {
     @Deprecated("MediaProjection consent result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == requestStream) {
+            val url = pendingStreamUrl
+            pendingStreamUrl = null
+            if (resultCode == RESULT_OK && data != null && !url.isNullOrBlank()) {
+                val service = Intent(this, RtmpStreamingService::class.java).apply {
+                    action = RtmpStreamingService.ACTION_START
+                    putExtra(RtmpStreamingService.EXTRA_RESULT_CODE, resultCode)
+                    putExtra(RtmpStreamingService.EXTRA_RESULT_DATA, data)
+                    putExtra(RtmpStreamingService.EXTRA_URL, url)
+                }
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+                streamButton.text = "■  PARAR LIVE"
+                status.text = "  CONECTANDO AO RTMP"
+            } else {
+                Toast.makeText(this, "Permissão de captura não concedida.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         if (requestCode != requestCapture) return
         if (resultCode == RESULT_OK && data != null) {
             val service = Intent(this, ScreenCaptureService::class.java).apply {
@@ -362,6 +390,40 @@ class CaptureActivity : Activity() {
         }
     }
 
+    private fun showStreamDialog() {
+        if (streamButton.text.toString().contains("PARAR")) {
+            startService(Intent(this, RtmpStreamingService::class.java).setAction(RtmpStreamingService.ACTION_STOP))
+            streamButton.text = "↗  TRANSMITIR"
+            return
+        }
+        val server = EditText(this).apply { hint = "Servidor RTMP/RTMPS"; setSingleLine(true); setText("rtmps://a.rtmps.youtube.com/live2/") }
+        val key = EditText(this).apply { hint = "Chave de transmissão do YouTube"; setSingleLine(true) }
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0); addView(server); addView(key) }
+        AlertDialog.Builder(this).setTitle("Transmitir ao vivo").setMessage("Use a URL e a chave fornecidas pelo YouTube Studio. A chave será usada apenas nesta sessão e não será salva.")
+            .setView(form).setNegativeButton("CANCELAR", null)
+            .setPositiveButton("INICIAR LIVE") { _, _ ->
+                val base = server.text.toString().trim().trimEnd('/')
+                val streamKey = key.text.toString().trim()
+                if (!base.startsWith("rtmp", true) || streamKey.isBlank() || streamKey.contains("/")) {
+                    Toast.makeText(this, "Informe um servidor RTMP válido e uma chave.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                pendingStreamUrl = "$base/$streamKey"
+                if (captureActive) {
+                    stopService(Intent(this, ScreenCaptureService::class.java))
+                    captureActive = false
+                    recordingActive = false
+                    recordingPending = false
+                    recordButton.isEnabled = false
+                    recordButton.text = "●   GRAVAR"
+                    previewPlaceholder.visibility = View.VISIBLE
+                    captureButton.text = "▶   INICIAR CAPTURA"
+                }
+                val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                startActivityForResult(manager.createScreenCaptureIntent(), requestStream)
+            }.show()
+    }
+
     private fun toggleRecording() {
         if (!captureActive || recordingPending) return
         recordingPending = true
@@ -376,7 +438,10 @@ class CaptureActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        val filter = IntentFilter(ScreenCaptureService.ACTION_RECORDING_STATE)
+        val filter = IntentFilter().apply {
+            addAction(ScreenCaptureService.ACTION_RECORDING_STATE)
+            addAction(RtmpStreamingService.ACTION_STATE)
+        }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(recordingReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else {
             @Suppress("DEPRECATION")
