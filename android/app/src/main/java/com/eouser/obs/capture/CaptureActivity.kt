@@ -330,6 +330,7 @@ class CaptureActivity : Activity() {
         if (index !in sceneNames.indices) return
         selectedScene = index
         runCatching { NativeBridge.nativeSetActiveScene(sceneNativeIds[index]) }
+        saveSceneState()
         updateSceneRows()
         refreshSourceRows()
     }
@@ -497,7 +498,7 @@ class CaptureActivity : Activity() {
         addSettingButton(box, "FPS", "fps", arrayOf("24", "30", "60"))
         addSettingButton(box, "Taxa de bits", "bitrate", arrayOf("1500 kb/s", "2500 kb/s", "4000 kb/s", "6000 kb/s", "8000 kb/s"))
         addSettingButton(box, "Qualidade", "quality", arrayOf("Econômica", "Equilibrada", "Alta"))
-        addSettingButton(box, "Renderizador", "renderer", arrayOf("OpenGL ES 3.0"))
+        box.addView(label("Renderizador  •  OpenGL ES 3.0", 9, muted, false), LinearLayout.LayoutParams(-1, dp(24)))
         box.addView(space(1, 0), LinearLayout.LayoutParams(1, 0, 1f))
         box.addView(label("Aplicado na próxima transmissão.", 9, muted, false))
         return ScrollView(this).apply { isFillViewport = true; overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS; addView(box) }
