@@ -23,14 +23,11 @@ pub struct Meter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MixerError { InvalidFrame, IncompatibleFormat, InvalidControl }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct AudioMixer {
     format: Option<AudioFormat>,
     controls: Vec<ChannelControl>,
     meters: Vec<Meter>,
-}
-impl Default for AudioMixer {
-    fn default() -> Self { Self { format: None, controls: Vec::new(), meters: Vec::new() } }
 }
 impl AudioMixer {
     pub fn add_channel(&mut self) -> usize {
