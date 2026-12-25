@@ -154,8 +154,8 @@ class CaptureActivity : Activity() {
                         val defaultWidth = if (type == "text") 1280 else if (type == "web") 960 else 1280
                         val defaultHeight = if (type == "text") 360 else if (type == "web") 540 else 720
                         val restored = SceneSource(sourceName, type, value, sourceId, enabled,
-                            source.optInt("width", defaultWidth).coerceIn(64, 3840),
-                            source.optInt("height", defaultHeight).coerceIn(64, 2160),
+                            source.optInt("width", defaultWidth).coerceIn(64, 1920),
+                            source.optInt("height", defaultHeight).coerceIn(64, 1080),
                             source.optString("fontUri", ""))
                         sceneSources.getOrPut(sceneNames.lastIndex) { mutableListOf() }.add(restored)
                         installSourceVisual(restored)
@@ -603,8 +603,8 @@ class CaptureActivity : Activity() {
     }
 
     private fun editSourceTransform(source: SceneSource) {
-        val widthInput = studioInput("Largura (64–3840 px)").apply { setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText(source.width.toString()) }
-        val heightInput = studioInput("Altura (64–2160 px)").apply { setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText(source.height.toString()) }
+        val widthInput = studioInput("Largura (64–1920 px)").apply { setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText(source.width.toString()) }
+        val heightInput = studioInput("Altura (64–1080 px)").apply { setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText(source.height.toString()) }
         val fontStatus = label(if (source.fontUri.isBlank()) "Fonte: padrão" else "Fonte personalizada selecionada", 9, muted, false)
         val fontButton = actionButton("ESCOLHER FONTE .TTF / .OTF", panel2, white) {
             pendingFontSourceId = source.nativeId
@@ -629,7 +629,7 @@ class CaptureActivity : Activity() {
         showStudioDialog("Transformar fonte", "Toque e segure uma fonte para abrir estas opções.", form, "APLICAR") {
             val width = widthInput.text.toString().toIntOrNull()
             val height = heightInput.text.toString().toIntOrNull()
-            if (width == null || height == null || width !in 64..3840 || height !in 64..2160) {
+            if (width == null || height == null || width !in 64..1920 || height !in 64..1080) {
                 Toast.makeText(this, "Informe dimensões válidas.", Toast.LENGTH_LONG).show()
                 return@showStudioDialog
             }
@@ -651,7 +651,7 @@ class CaptureActivity : Activity() {
         }
         showStudioDialog("Fonte de texto", "Configure o nome e o conteúdo da fonte.", form, "ADICIONAR") {
             if (content.text.isNotBlank()) {
-                addSceneSource(SceneSource(name.text.toString().ifBlank { "Texto" }, "text", content.text.toString(), 0L))
+                addSceneSource(SceneSource(name.text.toString().ifBlank { "Texto" }, "text", content.text.toString(), 0L, width = 1280, height = 360))
             } else Toast.makeText(this, "Digite o texto da fonte.", Toast.LENGTH_SHORT).show()
         }
     }
@@ -660,7 +660,7 @@ class CaptureActivity : Activity() {
         val url = studioInput("https://exemplo.com").apply { setSingleLine(true) }
         showStudioDialog("Fonte de página da web", "Informe um endereço seguro começando com HTTPS.", url, "ADICIONAR") {
             val value = url.text.toString().trim()
-            if (value.startsWith("https://")) addSceneSource(SceneSource("Página da web", "web", value, 0L))
+            if (value.startsWith("https://")) addSceneSource(SceneSource("Página da web", "web", value, 0L, width = 960, height = 540))
             else Toast.makeText(this, "Use um endereço HTTPS.", Toast.LENGTH_LONG).show()
         }
     }
