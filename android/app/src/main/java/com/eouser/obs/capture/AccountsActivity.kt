@@ -71,7 +71,7 @@ class AccountsActivity : Activity() {
                 .setMessage("A tela de destino está planejada, mas o pipeline de transmissão/encoder ainda não foi integrado. Nenhuma transmissão será iniciada nesta versão.")
                 .setPositiveButton("ENTENDI", null).show()
         })
-        root.addView(card("Twitch", "Planejado para uma atualização futura", "A integração com Twitch será adicionada depois.", "INDISPONÍVEL").apply {
+        root.addView(card("Twitch", "Planejado para uma atualização futura", "A integração com Twitch será adicionada depois.", "INDISPONÍVEL") { }.apply {
             getChildAt(childCount - 1).isEnabled = false
         })
         root.addView(txt("Kick e Facebook Live não fazem parte dos destinos do OBS Android.", 10, muted, false).apply {
