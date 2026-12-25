@@ -32,6 +32,7 @@ class CaptureActivity : Activity() {
     private lateinit var recordButton: Button
     private lateinit var streamButton: Button
     private var pendingStreamUrl: String? = null
+    private val requestAudioPermission = 4202
     private lateinit var previewPlaceholder: TextView
     private lateinit var sceneList: LinearLayout
     private lateinit var sourceList: LinearLayout
@@ -220,7 +221,8 @@ class CaptureActivity : Activity() {
         box.addView(sceneScroll, LinearLayout.LayoutParams(-1, 0, 1.1f))
         box.addView(label("FONTES", 11, white, true), LinearLayout.LayoutParams(-1, dp(30)))
         sourceList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        box.addView(sourceList, LinearLayout.LayoutParams(-1, 0, 1f))
+        val sourceScroll = ScrollView(this).apply { overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS; addView(sourceList) }
+        box.addView(sourceScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         box.addView(actionButton("+   ADICIONAR FONTE", panel2, white) { showAddSourceDialog() },
             LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(6) })
         refreshSourceRows()
@@ -352,7 +354,7 @@ class CaptureActivity : Activity() {
         mixerDeviceState = label("—   Aguardando captura", 9, muted, false)
         box.addView(mixerDeviceState, LinearLayout.LayoutParams(-1, dp(22)))
         box.addView(label("Microfone", 10, white, true))
-        mixerMicState = label("—   Desligado", 9, muted, false)
+        mixerMicState = label("—   Microfone não configurado", 9, muted, false)
         box.addView(mixerMicState, LinearLayout.LayoutParams(-1, dp(22)))
         box.addView(space(1, dp(1)).apply { setBackgroundColor(panel3) }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(7); bottomMargin = dp(7) })
         box.addView(label("CONFIGURAÇÕES DE SAÍDA", 11, white, true), LinearLayout.LayoutParams(-1, dp(28)))
@@ -453,6 +455,19 @@ class CaptureActivity : Activity() {
         }
     }
 
+    private fun requestStreamProjection() {
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(manager.createScreenCaptureIntent(), requestStream)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == requestAudioPermission) {
+            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) requestStreamProjection()
+            else Toast.makeText(this, "A permissão de áudio é necessária para capturar o som do dispositivo.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun showStreamDialog() {
         if (streamButton.text.toString().contains("PARAR")) {
             startService(Intent(this, RtmpStreamingService::class.java).setAction(RtmpStreamingService.ACTION_STOP))
@@ -482,8 +497,11 @@ class CaptureActivity : Activity() {
                     previewPlaceholder.visibility = View.VISIBLE
                     captureButton.text = "▶   INICIAR CAPTURA"
                 }
-                val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                startActivityForResult(manager.createScreenCaptureIntent(), requestStream)
+                if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), requestAudioPermission)
+                } else {
+                    requestStreamProjection()
+                }
             }.show()
     }
 
