@@ -24,6 +24,10 @@ class RtmpStreamingService : Service(), ConnectChecker {
         const val EXTRA_URL = "stream_url"
         const val EXTRA_STATUS = "stream_status"
         const val EXTRA_ERROR = "stream_error"
+        const val EXTRA_FPS = "stream_fps"
+        const val EXTRA_BITRATE = "stream_bitrate"
+        const val EXTRA_WIDTH = "stream_width"
+        const val EXTRA_HEIGHT = "stream_height"
         private const val CHANNEL = "obs_live_stream"
         private const val NOTIFICATION_ID = 732
     }
@@ -71,14 +75,23 @@ class RtmpStreamingService : Service(), ConnectChecker {
             val metrics = DisplayMetrics()
             @Suppress("DEPRECATION")
             (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
-            val scale = minOf(1.0, 1920.0 / metrics.widthPixels, 1080.0 / metrics.heightPixels)
+            val requestedWidth = intent.getIntExtra(EXTRA_WIDTH, 0)
+            val requestedHeight = intent.getIntExtra(EXTRA_HEIGHT, 0)
+            val scale = if (requestedWidth > 0 && requestedHeight > 0) minOf(1.0, requestedWidth.toDouble() / metrics.widthPixels, requestedHeight.toDouble() / metrics.heightPixels) else minOf(1.0, 1920.0 / metrics.widthPixels, 1080.0 / metrics.heightPixels)
             val width = (metrics.widthPixels * scale).toInt() and -2
             val height = (metrics.heightPixels * scale).toInt() and -2
+            val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(15, 60)
+            val bitrate = intent.getIntExtra(EXTRA_BITRATE, 2_500_000).coerceIn(500_000, 12_000_000)
             val encoder = RtmpDisplay(this, false, this)
             display = encoder
             encoder.setIntentResult(resultCode, data)
-            check(encoder.prepareVideo(width, height, 30, 2_500_000, 0, metrics.densityDpi)) {
+            check(encoder.prepareVideo(width, height, fps, bitrate, 0, metrics.densityDpi)) {
                 "Não foi possível preparar o encoder H.264 neste dispositivo."
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                check(encoder.prepareInternalAudio(128_000, 44_100, true)) {
+                    "Não foi possível iniciar a captura do áudio interno neste dispositivo."
+                }
             }
             encoder.startStream(url)
             publish("connecting", "Conectando ao servidor RTMP…")
