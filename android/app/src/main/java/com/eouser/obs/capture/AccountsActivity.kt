@@ -35,6 +35,9 @@ class AccountsActivity : Activity() {
     private val accent = Color.rgb(91, 142, 255)
     private lateinit var googleStatus: TextView
     private lateinit var youtubeStatus: TextView
+    private lateinit var googleLoginButton: Button
+    private lateinit var youtubeLoginButton: Button
+    private var signInInProgress = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,11 +60,13 @@ class AccountsActivity : Activity() {
         root.addView(section("CONTAS GOOGLE"))
         val accountsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val googleCard = card("Conta Google", "Login independente", "Identifica a conta no aplicativo. Não autoriza o canal do YouTube.", "ENTRAR COM GOOGLE") { startGoogleLogin(false) }
+        googleLoginButton = googleCard.getChildAt(googleCard.childCount - 1) as Button
         googleStatus = txt("", 10, muted, false)
         googleCard.addView(googleStatus)
         accountsRow.addView(googleCard, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
 
         val youtubeCard = card("YouTube", "Acesso ao canal", "Consentimento OAuth separado para recursos do YouTube.", "CONECTAR YOUTUBE") { startGoogleLogin(true) }
+        youtubeLoginButton = youtubeCard.getChildAt(youtubeCard.childCount - 1) as Button
         youtubeStatus = txt("", 10, muted, false)
         youtubeCard.addView(youtubeStatus)
         accountsRow.addView(youtubeCard, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
@@ -85,20 +90,31 @@ class AccountsActivity : Activity() {
     }
 
     private fun startGoogleLogin(forYouTube: Boolean) {
+        if (signInInProgress) return
+        signInInProgress = true
+        setLoginButtonsEnabled(false)
         val builder = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestEmail()
             .requestIdToken(WEB_CLIENT_ID)
         if (forYouTube) {
             builder.requestScopes(com.google.android.gms.common.api.Scope(YOUTUBE_SCOPE))
         }
-        val client = GoogleSignIn.getClient(this, builder.build())
-        startActivityForResult(client.signInIntent, if (forYouTube) REQUEST_YOUTUBE else REQUEST_GOOGLE)
+        try {
+            val client = GoogleSignIn.getClient(this, builder.build())
+            startActivityForResult(client.signInIntent, if (forYouTube) REQUEST_YOUTUBE else REQUEST_GOOGLE)
+        } catch (e: Exception) {
+            signInInProgress = false
+            setLoginButtonsEnabled(true)
+            showAuthError("Não foi possível abrir o login Google: ${e.localizedMessage ?: "erro desconhecido"}")
+        }
     }
 
     @Deprecated("Google Play Services sign-in result callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_GOOGLE && requestCode != REQUEST_YOUTUBE) return
+        signInInProgress = false
+        setLoginButtonsEnabled(true)
         if (data == null) {
             showAuthError(if (resultCode == RESULT_CANCELED)
                 "O fluxo de login foi cancelado antes de retornar uma resposta do Google. Se você não cancelou, confira a conexão e tente novamente."
@@ -154,6 +170,13 @@ class AccountsActivity : Activity() {
         AlertDialog.Builder(this).setTitle("YouTube conectado")
             .setMessage("Conta autorizada: $email\n\nO OBS Android poderá atualizar o título, a descrição e a miniatura pelo YouTube Data API antes de iniciar a transmissão.")
             .setPositiveButton("OK", null).show()
+    }
+
+    private fun setLoginButtonsEnabled(enabled: Boolean) {
+        googleLoginButton.isEnabled = enabled
+        youtubeLoginButton.isEnabled = enabled
+        googleLoginButton.alpha = if (enabled) 1f else 0.55f
+        youtubeLoginButton.alpha = if (enabled) 1f else 0.55f
     }
 
     private fun refreshStatuses() {
