@@ -168,6 +168,34 @@ mod tests {
         assert!(engine.remove_scene(scene));
         assert_eq!(engine.scene_count(), 1);
     }
+    #[test]
+    fn active_scene_composites_enabled_image_visuals() {
+        use std::num::NonZeroU32;
+        let mut engine = ObsEngine::new();
+        let scene = 1;
+        let source = engine.add_source(scene, "Imagem", SourceType::Image).unwrap();
+        let visual = VideoFrame {
+            width: NonZeroU32::new(1).unwrap(),
+            height: NonZeroU32::new(1).unwrap(),
+            format: PixelFormat::Rgba8888,
+            timestamp_ns: 0,
+            data: vec![255, 0, 0, 255],
+        };
+        assert!(engine.set_source_visual(source, visual));
+        let base = VideoFrame {
+            width: NonZeroU32::new(100).unwrap(),
+            height: NonZeroU32::new(100).unwrap(),
+            format: PixelFormat::Rgba8888,
+            timestamp_ns: 1,
+            data: vec![0, 0, 0, 255; 10000],
+        };
+        let composed = engine.compose_active_scene(&base);
+        assert_eq!(&composed.data[0..4], &[255, 0, 0, 255]);
+        assert!(engine.set_source_enabled(source, false));
+        let hidden = engine.compose_active_scene(&base);
+        assert_eq!(&hidden.data[0..4], &[0, 0, 0, 255]);
+    }
+
     #[test] fn output_config_rejects_unsafe_ranges() {
         let mut engine = ObsEngine::new();
         assert!(!engine.set_output(OutputConfig { fps: 120, ..OutputConfig::default() }));
