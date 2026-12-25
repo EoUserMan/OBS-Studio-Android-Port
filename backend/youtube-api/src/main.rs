@@ -161,14 +161,11 @@ async fn update_metadata(
         .error_for_status().map_err(ApiError::internal)?;
 
     let (bytes, mime) = image.ok_or_else(|| ApiError::bad("Miniatura ausente. Selecione uma imagem no aplicativo."))?;
-    let part = reqwest::multipart::Part::bytes(bytes)
-        .file_name("obs-thumbnail.jpg")
-        .mime_str(&mime).map_err(ApiError::internal)?;
-    let form = reqwest::multipart::Form::new().part("media", part);
     state.http.post("https://www.googleapis.com/upload/youtube/v3/thumbnails/set")
         .query(&[("videoId", broadcast_id.as_str())])
         .bearer_auth(&access)
-        .multipart(form)
+        .header(reqwest::header::CONTENT_TYPE, mime)
+        .body(bytes)
         .send().await.map_err(ApiError::internal)?
         .error_for_status().map_err(ApiError::internal)?;
 
