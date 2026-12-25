@@ -162,7 +162,7 @@ async fn update_metadata(
 
     let (bytes, mime) = image.ok_or_else(|| ApiError::bad("Miniatura ausente. Selecione uma imagem no aplicativo."))?;
     state.http.post("https://www.googleapis.com/upload/youtube/v3/thumbnails/set")
-        .query(&[("videoId", broadcast_id.as_str())])
+        .query(&[("videoId", broadcast_id.as_str()), ("uploadType", "media")])
         .bearer_auth(&access)
         .header(reqwest::header::CONTENT_TYPE, mime)
         .body(bytes)
