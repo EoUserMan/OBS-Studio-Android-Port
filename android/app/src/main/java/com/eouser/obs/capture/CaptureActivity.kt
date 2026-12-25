@@ -876,7 +876,7 @@ class CaptureActivity : Activity() {
             Thread {
                 try {
                     val thumbnailBytes = loadStreamThumbnail()
-                    val result = YouTubeMetadataClient.updateMetadata(this, title, description, thumbnailBytes)
+                    val result = YouTubeMetadataClient.updateMetadata(this, title, description, thumbnailBytes, streamKey)
                     runOnUiThread {
                         progress.dismiss()
                         if (!result.optBoolean("ok", false) || !result.optBoolean("thumbnail_uploaded", false)) {
