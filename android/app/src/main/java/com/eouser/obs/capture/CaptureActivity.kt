@@ -19,6 +19,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Color
 import android.graphics.Typeface
+import java.io.File
 import android.graphics.drawable.GradientDrawable
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
@@ -60,7 +61,8 @@ class CaptureActivity : Activity() {
     private val webSourceViews = mutableMapOf<Long, WebView>()
     private val sceneNativeIds = mutableListOf(1L)
     private val settingsPrefs by lazy { getSharedPreferences("obs_encoder_settings", MODE_PRIVATE) }
-    private data class SceneSource(val name: String, val type: String, val value: String, val nativeId: Long, var enabled: Boolean = true)
+    private data class SceneSource(val name: String, val type: String, val value: String, val nativeId: Long, var enabled: Boolean = true, var width: Int = 1280, var height: Int = 720, var fontUri: String = "")
+    private var pendingFontSourceId: Long = 0L
     private var captureActive = false
     private var recordingActive = false
     private var recordingPending = false
@@ -149,7 +151,12 @@ class CaptureActivity : Activity() {
                     if (sourceId > 0L) {
                         val enabled = source.optBoolean("enabled", true)
                         if (!enabled) NativeBridge.nativeSetSourceEnabled(sourceId, false)
-                        val restored = SceneSource(sourceName, type, value, sourceId, enabled)
+                        val defaultWidth = if (type == "text") 1280 else if (type == "web") 960 else 1280
+                        val defaultHeight = if (type == "text") 360 else if (type == "web") 540 else 720
+                        val restored = SceneSource(sourceName, type, value, sourceId, enabled,
+                            source.optInt("width", defaultWidth).coerceIn(64, 3840),
+                            source.optInt("height", defaultHeight).coerceIn(64, 2160),
+                            source.optString("fontUri", ""))
                         sceneSources.getOrPut(sceneNames.lastIndex) { mutableListOf() }.add(restored)
                         installSourceVisual(restored)
                     }
@@ -183,7 +190,10 @@ class CaptureActivity : Activity() {
                         .put("name", source.name)
                         .put("type", source.type)
                         .put("value", source.value)
-                        .put("enabled", source.enabled))
+                        .put("enabled", source.enabled)
+                        .put("width", source.width)
+                        .put("height", source.height)
+                        .put("fontUri", source.fontUri))
                 }
                 scene.put("sources", sources)
                 scenes.put(scene)
@@ -451,7 +461,7 @@ class CaptureActivity : Activity() {
         if (!source.enabled) return
         when (source.type) {
             "text" -> {
-                val bitmap = createTextBitmap(source.value)
+                val bitmap = createTextBitmap(source.value, source.width, source.height, source.fontUri)
                 uploadBitmap(source.nativeId, bitmap)
                 bitmap.recycle()
             }
@@ -460,10 +470,7 @@ class CaptureActivity : Activity() {
                     val decoded = contentResolver.openInputStream(android.net.Uri.parse(source.value))?.use {
                         BitmapFactory.decodeStream(it)
                     } ?: return
-                    val scale = minOf(1f, 1280f / decoded.width, 720f / decoded.height)
-                    val bitmap = if (scale < 1f) Bitmap.createScaledBitmap(decoded,
-                        (decoded.width * scale).toInt().coerceAtLeast(1),
-                        (decoded.height * scale).toInt().coerceAtLeast(1), true) else decoded
+                    val bitmap = Bitmap.createScaledBitmap(decoded, source.width.coerceIn(64, 3840), source.height.coerceIn(64, 2160), true)
                     uploadBitmap(source.nativeId, bitmap)
                     if (bitmap !== decoded) bitmap.recycle()
                     decoded.recycle()
@@ -475,15 +482,24 @@ class CaptureActivity : Activity() {
         }
     }
 
-    private fun createTextBitmap(value: String): Bitmap {
-        val bitmap = Bitmap.createBitmap(1280, 360, Bitmap.Config.ARGB_8888)
+    private fun createTextBitmap(value: String, width: Int = 1280, height: Int = 360, fontUri: String = ""): Bitmap {
+        val safeWidth = width.coerceIn(64, 3840)
+        val safeHeight = height.coerceIn(64, 2160)
+        val bitmap = Bitmap.createBitmap(safeWidth, safeHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 62f
+            textSize = (safeHeight * 0.19f).coerceIn(16f, 112f)
+            if (fontUri.isNotBlank()) {
+                runCatching {
+                    val fontFile = File(cacheDir, "obs-font-${fontUri.hashCode()}.font")
+                    if (!fontFile.exists()) contentResolver.openInputStream(Uri.parse(fontUri))?.use { input -> fontFile.outputStream().use(input::copyTo) }
+                    if (fontFile.exists()) typeface = Typeface.createFromFile(fontFile)
+                }
+            }
             setShadowLayer(5f, 2f, 3f, Color.BLACK)
         }
-        val maxWidth = 1200f
+        val maxWidth = (safeWidth - 48f).coerceAtLeast(32f)
         val lines = mutableListOf<String>()
         value.lines().forEach { paragraph ->
             var line = ""
@@ -496,7 +512,8 @@ class CaptureActivity : Activity() {
             }
             if (line.isNotEmpty()) lines.add(line)
         }
-        lines.take(5).forEachIndexed { index, line -> canvas.drawText(line, 30f, 82f + index * 68f, paint) }
+        val lineHeight = paint.textSize * 1.18f
+        lines.take((safeHeight / lineHeight).toInt().coerceAtLeast(1)).forEachIndexed { index, line -> canvas.drawText(line, 24f, paint.textSize + 12f + index * lineHeight, paint) }
         return bitmap
     }
 
@@ -510,10 +527,12 @@ class CaptureActivity : Activity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
                     view.postDelayed({
-                        val bitmap = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
-                        view.measure(View.MeasureSpec.makeMeasureSpec(960, View.MeasureSpec.EXACTLY),
-                            View.MeasureSpec.makeMeasureSpec(540, View.MeasureSpec.EXACTLY))
-                        view.layout(0, 0, 960, 540)
+                        val targetWidth = source.width.coerceIn(64, 3840)
+                        val targetHeight = source.height.coerceIn(64, 2160)
+                        val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                        view.measure(View.MeasureSpec.makeMeasureSpec(targetWidth, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(targetHeight, View.MeasureSpec.EXACTLY))
+                        view.layout(0, 0, targetWidth, targetHeight)
                         view.draw(Canvas(bitmap))
                         uploadBitmap(source.nativeId, bitmap)
                         bitmap.recycle()
@@ -562,6 +581,7 @@ class CaptureActivity : Activity() {
             val icon = when (item.type) { "text" -> "T"; "image" -> "▧"; "web" -> "◎"; else -> "▣" }
             row.addView(label(icon + "  " + item.name, 8, if (item.enabled) white else muted, true),
                 LinearLayout.LayoutParams(0, dp(27), 1f))
+            row.setOnLongClickListener { editSourceTransform(item); true }
             row.addView(actionButton(if (item.enabled) "◉" else "○", panel3, if (item.enabled) accent else muted) {
                 val updated = !item.enabled
                 if (NativeBridge.nativeSetSourceEnabled(item.nativeId, updated)) {
@@ -579,6 +599,45 @@ class CaptureActivity : Activity() {
                 } else Toast.makeText(this, "Não foi possível remover a fonte.", Toast.LENGTH_SHORT).show()
             }, LinearLayout.LayoutParams(dp(25), dp(25)).apply { leftMargin = dp(3) })
             sourceList.addView(row, LinearLayout.LayoutParams(-1, dp(32)).apply { bottomMargin = dp(3) })
+        }
+    }
+
+    private fun editSourceTransform(source: SceneSource) {
+        val widthInput = studioInput("Largura (64–3840 px)").apply { setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText(source.width.toString()) }
+        val heightInput = studioInput("Altura (64–2160 px)").apply { setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText(source.height.toString()) }
+        val fontStatus = label(if (source.fontUri.isBlank()) "Fonte: padrão" else "Fonte personalizada selecionada", 9, muted, false)
+        val fontButton = actionButton("ESCOLHER FONTE .TTF / .OTF", panel2, white) {
+            pendingFontSourceId = source.nativeId
+            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/octet-stream"))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            startActivityForResult(picker, 4204)
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label("Redimensione livremente a fonte. Largura e altura são independentes.", 10, muted, false), LinearLayout.LayoutParams(-1, dp(42)))
+            addView(widthInput, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
+            addView(heightInput, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
+            if (source.type == "text") {
+                addView(fontStatus, LinearLayout.LayoutParams(-1, dp(24)))
+                addView(fontButton, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(8) })
+            }
+        }
+        showStudioDialog("Transformar fonte", "Toque e segure uma fonte para abrir estas opções.", form, "APLICAR") {
+            val width = widthInput.text.toString().toIntOrNull()
+            val height = heightInput.text.toString().toIntOrNull()
+            if (width == null || height == null || width !in 64..3840 || height !in 64..2160) {
+                Toast.makeText(this, "Informe dimensões válidas.", Toast.LENGTH_LONG).show()
+                return@showStudioDialog
+            }
+            source.width = width
+            source.height = height
+            saveSceneState()
+            installSourceVisual(source)
+            Toast.makeText(this, "Dimensões da fonte atualizadas.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -830,6 +889,21 @@ class CaptureActivity : Activity() {
                 try { contentResolver.takePersistableUriPermission(data.data!!, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
                 Toast.makeText(this, "Thumbnail selecionada.", Toast.LENGTH_SHORT).show()
             }
+            return
+        }
+        if (requestCode == 4204) {
+            if (resultCode == RESULT_OK && data?.data != null) {
+                val uri = data.data!!
+                try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+                val source = sceneSources.values.flatten().firstOrNull { it.nativeId == pendingFontSourceId && it.type == "text" }
+                if (source != null) {
+                    source.fontUri = uri.toString()
+                    saveSceneState()
+                    installSourceVisual(source)
+                    Toast.makeText(this, "Fonte personalizada aplicada ao texto.", Toast.LENGTH_SHORT).show()
+                } else Toast.makeText(this, "Não foi possível localizar a fonte de texto.", Toast.LENGTH_LONG).show()
+            }
+            pendingFontSourceId = 0L
             return
         }
         if (requestCode == 4201) {
