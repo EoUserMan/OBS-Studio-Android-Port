@@ -76,7 +76,8 @@ class CaptureActivity : Activity() {
                 val state = intent.getStringExtra(RtmpStreamingService.EXTRA_STATUS).orEmpty()
                 val message = intent.getStringExtra(RtmpStreamingService.EXTRA_ERROR).orEmpty()
                 streamButton.text = if (state == "live" || state == "connecting") "■  PARAR LIVE" else "↗  TRANSMITIR"
-                if (::mixerDeviceState.isInitialized) mixerDeviceState.text = if (state == "live") "●  Áudio interno enviado à live" else "—   " + if (state == "error") "Falha na captura" else "Aguardando captura"
+                if (::mixerDeviceState.isInitialized) mixerDeviceState.text = if (state == "live") "●  Áudio interno mixado" else "—   " + if (state == "error") "Falha na captura" else "Aguardando captura"
+                if (::mixerMicState.isInitialized) mixerMicState.text = if (state == "live") "●  Microfone mixado" else "—   " + if (state == "error") "Falha no microfone" else "Aguardando transmissão"
                 status.text = when (state) { "live" -> "  AO VIVO"; "connecting" -> "  CONECTANDO"; "error" -> "  ERRO NA LIVE"; else -> if (captureActive) "  CAPTURA ATIVA  •  RUST" else "  PRONTO" }
                 if (message.isNotBlank()) Toast.makeText(this@CaptureActivity, message, Toast.LENGTH_LONG).show()
                 return
@@ -647,8 +648,8 @@ class CaptureActivity : Activity() {
         header.addView(percent)
         parent.addView(header)
         val slider = SeekBar(this).apply {
-            max = 100
-            progress = prefs.getInt(volumeKey, 100).coerceIn(0, 100)
+            max = 200
+            progress = prefs.getInt(volumeKey, 100).coerceIn(0, 200)
             progressTintList = android.content.res.ColorStateList.valueOf(accent)
             thumbTintList = android.content.res.ColorStateList.valueOf(white)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
