@@ -159,7 +159,7 @@ class AccountsActivity : Activity() {
                     progress.dismiss()
                     refreshStatuses()
                     AlertDialog.Builder(this).setTitle("YouTube conectado")
-                        .setMessage("Conta autorizada: $email\\n\\nO OBS Android já pode atualizar título, descrição e miniatura das transmissões do canal.")
+                        .setMessage("Conta autorizada: $email\n\nO OBS Android já pode atualizar título, descrição e miniatura das transmissões do canal.")
                         .setPositiveButton("OK", null).show()
                 }
             } catch (error: Exception) {
