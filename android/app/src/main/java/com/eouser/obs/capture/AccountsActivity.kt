@@ -99,8 +99,10 @@ class AccountsActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_GOOGLE && requestCode != REQUEST_YOUTUBE) return
-        if (resultCode != RESULT_OK || data == null) {
-            showAuthError("A autorização foi cancelada ou não foi concluída.")
+        if (data == null) {
+            showAuthError(if (resultCode == RESULT_CANCELED)
+                "O fluxo de login foi cancelado antes de retornar uma resposta do Google. Se você não cancelou, confira a conexão e tente novamente."
+            else "O Google não retornou os dados de autenticação (resultado $resultCode).")
             return
         }
         try {
@@ -113,33 +115,39 @@ class AccountsActivity : Activity() {
                     .apply()
                 refreshStatuses()
                 AlertDialog.Builder(this).setTitle("Google conectado")
-                    .setMessage("Conta autenticada: ${account.email ?: account.displayName ?: "Conta Google"}\n\nEste login não concede acesso ao YouTube.")
+                    .setMessage("Conta autenticada: \${account.email ?: account.displayName ?: "Conta Google"}\\n\\nEste login não concede acesso ao YouTube.")
                     .setPositiveButton("OK", null).show()
             } else {
                 handleYouTubeAuthorization(account)
             }
         } catch (e: ApiException) {
-            showAuthError("Falha no Google Sign-In (código ${e.statusCode}). Confira o OAuth Client Android, o SHA-1 e se a conta está na lista de testadores.")
+            val detail = when (e.statusCode) {
+                10 -> "Erro de configuração OAuth (DEVELOPER_ERROR). Confira o package name com.eouser.obs, o SHA-1 do certificado usado nesta compilação e o cliente OAuth Android no Google Cloud."
+                12501 -> "O login foi cancelado na tela do Google (SIGN_IN_CANCELLED)."
+                7 -> "Sem conexão com os serviços do Google (NETWORK_ERROR)."
+                8 -> "Erro interno dos serviços do Google. Tente novamente."
+                12500 -> "Falha interna no login Google. Confira a configuração OAuth e tente novamente."
+                else -> "O Google recusou a autenticação. Código de status: \${e.statusCode}."
+            }
+            showAuthError(detail)
         } catch (e: Exception) {
-            showAuthError("Não foi possível concluir a autenticação: ${e.localizedMessage ?: "erro desconhecido"}")
+            showAuthError("Não foi possível concluir a autenticação: \${e.localizedMessage ?: "erro desconhecido"}")
         }
     }
 
     private fun handleYouTubeAuthorization(account: GoogleSignInAccount) {
         val authCode = account.serverAuthCode
         if (authCode.isNullOrBlank()) {
-            showAuthError("O Google não retornou o código de autorização do YouTube. Tente novamente e confira o Web Client ID.")
+            showAuthError("O Google não retornou o código de autorização do YouTube. Confira o Web Client ID e tente novamente.")
             return
         }
-        // The one-time authorization code is deliberately not saved or logged.
-        // A secure backend must exchange it for refresh/access tokens.
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putString("youtube_email", account.email ?: "")
-            .putBoolean("youtube_consent_granted", true)
+            .remove("youtube_email")
+            .putBoolean("youtube_consent_granted", false)
             .apply()
         refreshStatuses()
-        AlertDialog.Builder(this).setTitle("YouTube autorizado")
-            .setMessage("Consentimento concedido para ${account.email ?: "a conta Google selecionada"}.\n\nO código de autorização é temporário e não foi armazenado. Para manter a conexão e iniciar lives, ainda será necessário um backend seguro para trocar esse código por tokens e o encoder/RTMP do OBS Android.")
+        AlertDialog.Builder(this).setTitle("Autorização recebida")
+            .setMessage("O Google retornou o código temporário para \${account.email ?: "a conta selecionada"}, mas a conexão do YouTube ainda não foi concluída. Falta configurar o backend seguro para trocar esse código por tokens. O aplicativo não vai exibir a conta como conectada antes dessa etapa.")
             .setPositiveButton("OK", null).show()
     }
 
