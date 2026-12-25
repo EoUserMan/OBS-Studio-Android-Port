@@ -7,17 +7,25 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import com.pedro.common.ConnectChecker
-import com.pedro.library.rtmp.RtmpDisplay
+import com.pedro.library.rtmp.RtmpStream
+import com.pedro.encoder.input.sources.audio.MixAudioSource
+import com.pedro.encoder.input.sources.video.ScreenSource
 
 class RtmpStreamingService : Service(), ConnectChecker {
     companion object {
         const val ACTION_START = "com.eouser.obs.action.START_STREAM"
         const val ACTION_STOP = "com.eouser.obs.action.STOP_STREAM"
+        const val ACTION_MIXER_UPDATE = "com.eouser.obs.action.MIXER_UPDATE"
+        const val EXTRA_INTERNAL_VOLUME = "mixer_internal_volume"
+        const val EXTRA_MIC_VOLUME = "mixer_mic_volume"
+        const val EXTRA_INTERNAL_MUTED = "mixer_internal_muted"
+        const val EXTRA_MIC_MUTED = "mixer_mic_muted"
         const val ACTION_STATE = "com.eouser.obs.action.STREAM_STATE"
         const val EXTRA_RESULT_CODE = "stream_result_code"
         const val EXTRA_RESULT_DATA = "stream_result_data"
@@ -35,7 +43,9 @@ class RtmpStreamingService : Service(), ConnectChecker {
         private const val NOTIFICATION_ID = 732
     }
 
-    private var display: RtmpDisplay? = null
+    private var stream: RtmpStream? = null
+    private var audioMixer: MixAudioSource? = null
+    private var mediaProjection: MediaProjection? = null
     private var streamTitle: String = "OBS Android"
     private var streamDescription: String = ""
     private var streamThumbnail: String = ""
@@ -62,6 +72,15 @@ class RtmpStreamingService : Service(), ConnectChecker {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_MIXER_UPDATE) {
+            val internalVolume = intent.getFloatExtra(EXTRA_INTERNAL_VOLUME, 1f).coerceIn(0f, 2f)
+            val micVolume = intent.getFloatExtra(EXTRA_MIC_VOLUME, 1f).coerceIn(0f, 2f)
+            val internalMuted = intent.getBooleanExtra(EXTRA_INTERNAL_MUTED, false)
+            val micMuted = intent.getBooleanExtra(EXTRA_MIC_MUTED, false)
+            audioMixer?.internalVolume = if (internalMuted) 0f else internalVolume
+            audioMixer?.microphoneVolume = if (micMuted) 0f else micVolume
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             stopLive()
             stopSelf()
@@ -91,16 +110,28 @@ class RtmpStreamingService : Service(), ConnectChecker {
             val height = (metrics.heightPixels * scale).toInt() and -2
             val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(15, 60)
             val bitrate = intent.getIntExtra(EXTRA_BITRATE, 2_500_000).coerceIn(500_000, 12_000_000)
-            val encoder = RtmpDisplay(this, false, this)
-            display = encoder
-            encoder.setIntentResult(resultCode, data)
-            check(encoder.prepareVideo(width, height, fps, bitrate, 0, metrics.densityDpi)) {
+            check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                "A mixagem de áudio interno exige Android 10 ou superior."
+            }
+            val projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val projection = projectionManager.getMediaProjection(resultCode, data)
+                ?: error("Não foi possível iniciar a captura de áudio e tela.")
+            mediaProjection = projection
+            val mixer = MixAudioSource(projection)
+            audioMixer = mixer
+            val mixerPrefs = getSharedPreferences("obs_audio_mixer", MODE_PRIVATE)
+            mixer.internalVolume = if (mixerPrefs.getBoolean("internal_muted", false)) 0f
+                else mixerPrefs.getInt("internal_volume", 100) / 100f
+            mixer.microphoneVolume = if (mixerPrefs.getBoolean("mic_muted", false)) 0f
+                else mixerPrefs.getInt("mic_volume", 100) / 100f
+
+            val encoder = RtmpStream(this, this, ScreenSource(this, projection), mixer)
+            stream = encoder
+            check(encoder.prepareVideo(width, height, bitrate, fps, 2, 0)) {
                 "Não foi possível preparar o encoder H.264 neste dispositivo."
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                check(encoder.prepareInternalAudio(128_000, 44_100, true)) {
-                    "Não foi possível iniciar a captura do áudio interno neste dispositivo."
-                }
+            check(encoder.prepareAudio(44_100, true, 128_000, true, true)) {
+                "Não foi possível preparar o encoder AAC para o mixer."
             }
             encoder.startStream(url)
             publish("connecting", "Conectando ao servidor RTMP…")
@@ -113,8 +144,12 @@ class RtmpStreamingService : Service(), ConnectChecker {
     }
 
     private fun stopLive() {
-        try { display?.stopStream() } catch (_: Throwable) {}
-        display = null
+        try { stream?.stopStream() } catch (_: Throwable) {}
+        try { stream?.release() } catch (_: Throwable) {}
+        stream = null
+        audioMixer = null
+        try { mediaProjection?.stop() } catch (_: Throwable) {}
+        mediaProjection = null
         publish("stopped", "Transmissão encerrada.")
     }
 
