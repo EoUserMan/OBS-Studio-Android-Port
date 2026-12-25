@@ -61,7 +61,7 @@ class CaptureActivity : Activity() {
     private val webSourceViews = mutableMapOf<Long, WebView>()
     private val sceneNativeIds = mutableListOf(1L)
     private val settingsPrefs by lazy { getSharedPreferences("obs_encoder_settings", MODE_PRIVATE) }
-    private data class SceneSource(val name: String, val type: String, val value: String, val nativeId: Long, var enabled: Boolean = true, var width: Int = 1280, var height: Int = 720, var fontUri: String = "")
+    private data class SceneSource(val name: String, val type: String, val value: String, val nativeId: Long, var enabled: Boolean = true, var width: Int = 1280, var height: Int = 720, var fontUri: String = "", var x: Float = -1f, var y: Float = -1f)
     private var pendingFontSourceId: Long = 0L
     private var captureActive = false
     private var recordingActive = false
@@ -156,7 +156,8 @@ class CaptureActivity : Activity() {
                         val restored = SceneSource(sourceName, type, value, sourceId, enabled,
                             source.optInt("width", defaultWidth).coerceIn(64, 1920),
                             source.optInt("height", defaultHeight).coerceIn(64, 1080),
-                            source.optString("fontUri", ""))
+                            source.optString("fontUri", ""),
+                            source.optDouble("x", -1.0).toFloat(), source.optDouble("y", -1.0).toFloat())
                         sceneSources.getOrPut(sceneNames.lastIndex) { mutableListOf() }.add(restored)
                         installSourceVisual(restored)
                     }
@@ -193,7 +194,9 @@ class CaptureActivity : Activity() {
                         .put("enabled", source.enabled)
                         .put("width", source.width)
                         .put("height", source.height)
-                        .put("fontUri", source.fontUri))
+                        .put("fontUri", source.fontUri)
+                        .put("x", source.x.toDouble())
+                        .put("y", source.y.toDouble()))
                 }
                 scene.put("sources", sources)
                 scenes.put(scene)
@@ -459,6 +462,7 @@ class CaptureActivity : Activity() {
 
     private fun installSourceVisual(source: SceneSource) {
         if (!source.enabled) return
+        if (source.x >= 0f && source.y >= 0f) NativeBridge.nativeSetSourcePosition(source.nativeId, source.x, source.y)
         when (source.type) {
             "text" -> {
                 val bitmap = createTextBitmap(source.value, source.width, source.height, source.fontUri)
@@ -605,6 +609,8 @@ class CaptureActivity : Activity() {
     private fun editSourceTransform(source: SceneSource) {
         val widthInput = studioInput("Largura (64–1920 px)").apply { setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText(source.width.toString()) }
         val heightInput = studioInput("Altura (64–1080 px)").apply { setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText(source.height.toString()) }
+        val xInput = studioInput("Posição horizontal X (0–100%)").apply { setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL; setText(if (source.x < 0f) "4" else (source.x * 100f).toInt().toString()) }
+        val yInput = studioInput("Posição vertical Y (0–100%)").apply { setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL; setText(if (source.y < 0f) "4" else (source.y * 100f).toInt().toString()) }
         val fontStatus = label(if (source.fontUri.isBlank()) "Fonte: padrão" else "Fonte personalizada selecionada", 9, muted, false)
         val fontButton = actionButton("ESCOLHER FONTE .TTF / .OTF", panel2, white) {
             pendingFontSourceId = source.nativeId
@@ -621,6 +627,9 @@ class CaptureActivity : Activity() {
             addView(label("Redimensione livremente a fonte. Largura e altura são independentes.", 10, muted, false), LinearLayout.LayoutParams(-1, dp(42)))
             addView(widthInput, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
             addView(heightInput, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
+            addView(label("POSIÇÃO NA CENA", 8, white, true), LinearLayout.LayoutParams(-1, dp(22)))
+            addView(xInput, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(6) })
+            addView(yInput, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(8) })
             if (source.type == "text") {
                 addView(fontStatus, LinearLayout.LayoutParams(-1, dp(24)))
                 addView(fontButton, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(8) })
@@ -629,12 +638,17 @@ class CaptureActivity : Activity() {
         showStudioDialog("Transformar fonte", "Toque e segure uma fonte para abrir estas opções.", form, "APLICAR") {
             val width = widthInput.text.toString().toIntOrNull()
             val height = heightInput.text.toString().toIntOrNull()
-            if (width == null || height == null || width !in 64..1920 || height !in 64..1080) {
+            val x = xInput.text.toString().toFloatOrNull()
+            val y = yInput.text.toString().toFloatOrNull()
+            if (width == null || height == null || x == null || y == null || width !in 64..1920 || height !in 64..1080 || x !in 0f..100f || y !in 0f..100f) {
                 Toast.makeText(this, "Informe dimensões válidas.", Toast.LENGTH_LONG).show()
                 return@showStudioDialog
             }
             source.width = width
             source.height = height
+            source.x = x / 100f
+            source.y = y / 100f
+            NativeBridge.nativeSetSourcePosition(source.nativeId, source.x, source.y)
             saveSceneState()
             installSourceVisual(source)
             Toast.makeText(this, "Dimensões da fonte atualizadas.", Toast.LENGTH_SHORT).show()
