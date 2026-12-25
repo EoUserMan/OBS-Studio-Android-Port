@@ -134,7 +134,7 @@ class CaptureActivity : Activity() {
         status = label("  PRONTO PARA CAPTURAR", 10, muted, true)
         statusPill.addView(status)
         header.addView(statusPill)
-        root.addView(header, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(5) })
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(34)).apply { bottomMargin = dp(3) })
 
         val workspace = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -149,9 +149,9 @@ class CaptureActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        previewHeader.addView(label("MONITOR DE PRÉVIA", 11, white, true), LinearLayout.LayoutParams(0, dp(36), 1f))
-        previewHeader.addView(label("OPENGL ES 3.0   /   ARM64", 9, muted, true))
-        center.addView(previewHeader, LinearLayout.LayoutParams(-1, dp(36)))
+        previewHeader.addView(label("PRÉVIA", if (compactUi) 9 else 11, white, true), LinearLayout.LayoutParams(0, dp(if (compactUi) 22 else 36), 1f))
+        if (!compactUi) previewHeader.addView(label("OPENGL ES 3.0   /   ARM64", 9, muted, true))
+        center.addView(previewHeader, LinearLayout.LayoutParams(-1, dp(if (compactUi) 22 else 36)))
         val previewFrame = FrameLayout(this).apply {
             background = rounded(Color.rgb(5, 7, 11), 16, panel3)
             clipToOutline = true
@@ -183,7 +183,7 @@ class CaptureActivity : Activity() {
         }
         canvasInfo.addView(label("CANVAS  •  TELA DO DISPOSITIVO", 9, muted, true), LinearLayout.LayoutParams(0, dp(30), 1f))
         canvasInfo.addView(label("PROPORÇÃO AUTOMÁTICA", 9, muted, false))
-        center.addView(canvasInfo, LinearLayout.LayoutParams(-1, dp(30)))
+        center.addView(canvasInfo, LinearLayout.LayoutParams(-1, dp(if (compactUi) 18 else 30)))
         workspace.addView(center, LinearLayout.LayoutParams(0, -1, 1f))
         workspace.addView(buildMixerPanel(), LinearLayout.LayoutParams(dp(if (compactUi) 104 else 218), -1))
         root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -191,7 +191,7 @@ class CaptureActivity : Activity() {
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(12), 0, 0)
+            setPadding(0, dp(if (compactUi) 4 else 12), 0, 0)
         }
         captureButton = actionButton("▶   INICIAR CAPTURA", accent, white) { requestScreenCapture() }
         footer.addView(captureButton, LinearLayout.LayoutParams(dp(if (compactUi) 112 else 194), dp(40)))
@@ -203,7 +203,7 @@ class CaptureActivity : Activity() {
         footer.addView(label("RTMP  •  H.264", 9, muted, true).apply {
             gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
         }, LinearLayout.LayoutParams(0, dp(46), 1f))
-        root.addView(footer, LinearLayout.LayoutParams(-1, dp(46)))
+        root.addView(footer, LinearLayout.LayoutParams(-1, dp(if (compactUi) 42 else 58)))
         setContentView(root)
     }
 
@@ -419,7 +419,7 @@ class CaptureActivity : Activity() {
         addSettingButton(box, "Renderizador", "renderer", arrayOf("OpenGL ES 3.0"))
         box.addView(space(1, 0), LinearLayout.LayoutParams(1, 0, 1f))
         box.addView(label("Aplicado na próxima transmissão.", 9, muted, false))
-        return box
+        return ScrollView(this).apply { isFillViewport = true; overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS; addView(box) }
     }
 
     private fun addSettingButton(parent: LinearLayout, title: String, key: String, options: Array<String>) {
