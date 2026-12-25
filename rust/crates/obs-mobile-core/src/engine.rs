@@ -1,6 +1,7 @@
 //! Native OBS Android application state. UI adapters must treat this engine as the
 //! source of truth for scenes, sources and output configuration.
 use std::collections::BTreeMap;
+use crate::mixer::{AudioMixer, ChannelControl, Meter, MixerError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceType { Screen, Camera, Image, Video, Text, Browser, AudioInput, AudioOutput }
@@ -55,6 +56,7 @@ pub struct ObsEngine {
     next_source: u64,
     active_scene: Option<u64>,
     output: OutputConfig,
+    audio_mixer: AudioMixer,
 }
 
 impl ObsEngine {
@@ -105,6 +107,9 @@ impl ObsEngine {
         self.output = config; true
     }
     pub fn output(&self) -> OutputConfig { self.output }
+    pub fn add_audio_channel(&mut self) -> usize { self.audio_mixer.add_channel() }
+    pub fn set_audio_control(&mut self, channel: usize, control: ChannelControl) -> Result<(), MixerError> { self.audio_mixer.set_control(channel, control) }
+    pub fn audio_meter(&self, channel: usize) -> Option<Meter> { self.audio_mixer.meter(channel) }
 }
 
 #[cfg(test)]
