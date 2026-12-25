@@ -2,6 +2,8 @@
 //! source of truth for scenes, sources and output configuration.
 use std::collections::BTreeMap;
 use crate::mixer::{AudioMixer, ChannelControl, Meter, MixerError};
+use crate::media::{PixelFormat, VideoFrame};
+use crate::render::{composite_rgba, Transform};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceType { Screen, Camera, Image, Video, Text, Browser, AudioInput, AudioOutput }
@@ -57,6 +59,7 @@ pub struct ObsEngine {
     active_scene: Option<u64>,
     output: OutputConfig,
     audio_mixer: AudioMixer,
+    source_visuals: BTreeMap<u64, VideoFrame>,
 }
 
 impl ObsEngine {
@@ -89,7 +92,7 @@ impl ObsEngine {
         let before = scene.sources.len();
         scene.sources.retain(|id| *id != source_id);
         let removed = scene.sources.len() != before;
-        if removed { self.sources.remove(&source_id); }
+        if removed { self.sources.remove(&source_id); self.source_visuals.remove(&source_id); }
         removed
     }
     pub fn set_source_enabled(&mut self, source_id: u64, enabled: bool) -> bool {
@@ -99,6 +102,7 @@ impl ObsEngine {
         let Some(scene) = self.scenes.remove(&scene_id) else { return false };
         for source_id in scene.sources {
             self.sources.remove(&source_id);
+            self.source_visuals.remove(&source_id);
         }
         if self.active_scene == Some(scene_id) {
             self.active_scene = self.scenes.keys().next().copied();
@@ -117,6 +121,34 @@ impl ObsEngine {
         self.output = config; true
     }
     pub fn output(&self) -> OutputConfig { self.output }
+
+    pub fn set_source_visual(&mut self, source_id: u64, frame: VideoFrame) -> bool {
+        if frame.format != PixelFormat::Rgba8888 || !frame.is_well_formed()
+            || !self.sources.contains_key(&source_id) { return false; }
+        self.source_visuals.insert(source_id, frame);
+        true
+    }
+
+    pub fn compose_active_scene(&self, base: &VideoFrame) -> VideoFrame {
+        if base.format != PixelFormat::Rgba8888 || !base.is_well_formed() { return base.clone(); }
+        let mut output = base.clone();
+        let Some(scene) = self.active_scene.and_then(|id| self.scenes.get(&id)) else { return output; };
+        let mut overlay_index = 0usize;
+        for source_id in &scene.sources {
+            let Some(source) = self.sources.get(source_id) else { continue };
+            if !source.enabled || !matches!(source.kind, SourceType::Image | SourceType::Text | SourceType::Browser) { continue; }
+            let Some(visual) = self.source_visuals.get(source_id) else { continue };
+            let slot = overlay_index.min(5) as f32;
+            let transform = Transform {
+                x: 0.04 + (slot % 2.0) * 0.48,
+                y: 0.04 + (slot / 2.0).floor() * 0.30,
+                width: 0.44, height: 0.26, rotation_degrees: 0.0, opacity: 1.0,
+            };
+            let _ = composite_rgba(&mut output.data, output.width.get(), output.height.get(), visual, transform);
+            overlay_index += 1;
+        }
+        output
+    }
     pub fn add_audio_channel(&mut self) -> usize { self.audio_mixer.add_channel() }
     pub fn set_audio_control(&mut self, channel: usize, control: ChannelControl) -> Result<(), MixerError> { self.audio_mixer.set_control(channel, control) }
     pub fn audio_meter(&self, channel: usize) -> Option<Meter> { self.audio_mixer.meter(channel) }
