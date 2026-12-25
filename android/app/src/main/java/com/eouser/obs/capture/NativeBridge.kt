@@ -18,6 +18,7 @@ internal object NativeBridge {
     external fun nativeSetActiveScene(sceneId: Long): Boolean
     external fun nativeComposeFrame(rgba: ByteArray, width: Int, height: Int, timestampNs: Long): ByteArray?
     external fun nativeSetSourceVisual(sourceId: Long, rgba: ByteArray, width: Int, height: Int): Boolean
+    external fun nativeSetSourcePosition(sourceId: Long, x: Float, y: Float): Boolean
     external fun nativeSubmitFrame(
         rgba: ByteArray,
         width: Int,
