@@ -112,6 +112,15 @@ pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeComposeFra
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeSetSourcePosition(
+    _env: JNIEnv, _class: JClass, source_id: jlong, x: jfloat, y: jfloat,
+) -> jboolean {
+    if source_id <= 0 || !x.is_finite() || !y.is_finite() { return 0; }
+    let Ok(mut state) = engine().lock() else { return 0; };
+    if state.set_source_position(source_id as u64, x, y) { 1 } else { 0 }
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeSetSourceVisual(
     mut env: JNIEnv, _class: JClass, source_id: jlong, bytes: JByteArray, width: jint, height: jint,
 ) -> jboolean {
