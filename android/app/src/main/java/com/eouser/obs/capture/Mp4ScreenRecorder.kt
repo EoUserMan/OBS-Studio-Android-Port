@@ -36,11 +36,16 @@ internal class Mp4ScreenRecorder(private val context: Context) {
     val savedUri: Uri? get() = outputUri
 
     @Synchronized
-    fun start(sourceWidth: Int, sourceHeight: Int) {
+    fun start(sourceWidth: Int, sourceHeight: Int, requestedWidth: Int = 0, requestedHeight: Int = 0, fps: Int = 30, videoBitrate: Int = 4_000_000) {
         check(!active) { "A gravação já está ativa." }
-        val scale = minOf(1.0, 1920.0 / sourceWidth, 1080.0 / sourceHeight)
+        require(sourceWidth >= 2 && sourceHeight >= 2) { "Resolução de captura inválida." }
+        val maxWidth = if (requestedWidth > 0 && requestedHeight > 0) requestedWidth else 1920
+        val maxHeight = if (requestedWidth > 0 && requestedHeight > 0) requestedHeight else 1080
+        val scale = minOf(1.0, maxWidth.toDouble() / sourceWidth, maxHeight.toDouble() / sourceHeight)
         width = (sourceWidth * scale).toInt() and -2
         height = (sourceHeight * scale).toInt() and -2
+        val outputFps = fps.coerceIn(15, 60)
+        val outputBitrate = videoBitrate.coerceIn(500_000, 20_000_000)
         require(width >= 2 && height >= 2) { "Resolução inválida para gravação." }
 
         val values = ContentValues().apply {
@@ -56,11 +61,11 @@ internal class Mp4ScreenRecorder(private val context: Context) {
             outputDescriptor = context.contentResolver.openFileDescriptor(uri, "rw")
                 ?: error("Não foi possível abrir o arquivo de vídeo.")
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
-            val encoderInfo = findEncoder(format)
+            val encoderInfo = findEncoder(format, outputFps)
             colorFormat = chooseColorFormat(encoderInfo)
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat)
-            format.setInteger(MediaFormat.KEY_BIT_RATE, (width.toLong() * height * 5L).coerceIn(1_500_000L, 12_000_000L).toInt())
-            format.setInteger(MediaFormat.KEY_FRAME_RATE, 30)
+            format.setInteger(MediaFormat.KEY_BIT_RATE, outputBitrate)
+            format.setInteger(MediaFormat.KEY_FRAME_RATE, outputFps)
             format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
 
@@ -125,12 +130,12 @@ internal class Mp4ScreenRecorder(private val context: Context) {
         cleanup(deleteOutput = false)
     }
 
-    private fun findEncoder(format: MediaFormat): MediaCodecInfo {
+    private fun findEncoder(format: MediaFormat, fps: Int): MediaCodecInfo {
         val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
         return list.codecInfos.firstOrNull { info ->
             info.isEncoder && info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, true) } &&
                 try { info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities
-                    .areSizeAndRateSupported(width, height, 30.0) } catch (_: Throwable) { false }
+                    .areSizeAndRateSupported(width, height, fps.toDouble()) } catch (_: Throwable) { false }
         } ?: error("Este dispositivo não oferece encoder H.264 para essa resolução.")
     }
 
