@@ -69,8 +69,10 @@ pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeTakeLatest
     mut env: JNIEnv,
     _class: JClass,
 ) -> jbyteArray {
-    let Ok(mut state) = capture().lock() else { return std::ptr::null_mut() };
-    let Some(frame) = state.take_latest() else { return std::ptr::null_mut() };
+    let Some(frame) = capture().lock().ok().and_then(|mut state| state.take_latest()) else {
+        return std::ptr::null_mut();
+    };
+    let frame = engine().lock().ok().map(|state| state.compose_active_scene(&frame)).unwrap_or(frame);
     if frame.format != PixelFormat::Rgba8888 {
         return std::ptr::null_mut();
     }
@@ -82,6 +84,19 @@ pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeTakeLatest
         Ok(array) => array.into_raw(),
         Err(_) => std::ptr::null_mut(),
     }
+}
+
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeSetSourceVisual(
+    mut env: JNIEnv, _class: JClass, source_id: jlong, bytes: JByteArray, width: jint, height: jint,
+) -> jboolean {
+    if source_id <= 0 || width <= 0 || height <= 0 || width > 4096 || height > 4096 { return 0; }
+    let Ok(data) = env.convert_byte_array(&bytes) else { return 0; };
+    let Some(frame) = VideoFrame::new(width as u32, height as u32, PixelFormat::Rgba8888, 0, data) else { return 0; };
+    if !frame.is_well_formed() { return 0; }
+    let Ok(mut state) = engine().lock() else { return 0; };
+    if state.set_source_visual(source_id as u64, frame) { 1 } else { 0 }
 }
 
 static OBS_ENGINE: OnceLock<Mutex<ObsEngine>> = OnceLock::new();
