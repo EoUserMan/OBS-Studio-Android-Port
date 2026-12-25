@@ -21,6 +21,7 @@ import android.os.IBinder
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class ScreenCaptureService : Service() {
     companion object {
@@ -167,7 +168,20 @@ class ScreenCaptureService : Service() {
             System.arraycopy(row, 0, rgba, y * width * 4, row.size)
         }
         NativeBridge.nativeSubmitFrame(rgba, width, height, image.timestamp)
-        recorder?.encode(rgba, width, height, image.timestamp)
+        val composed = NativeBridge.nativeComposeFrame(rgba, width, height, image.timestamp)
+        if (composed != null && composed.size > 8) {
+            val header = ByteBuffer.wrap(composed).order(ByteOrder.LITTLE_ENDIAN)
+            val outputWidth = header.int
+            val outputHeight = header.int
+            val expected = outputWidth.toLong() * outputHeight.toLong() * 4L
+            if (outputWidth > 0 && outputHeight > 0 && expected == header.remaining().toLong()) {
+                val outputPixels = ByteArray(header.remaining())
+                header.get(outputPixels)
+                recorder?.encode(outputPixels, outputWidth, outputHeight, image.timestamp)
+            }
+        } else {
+            recorder?.encode(rgba, width, height, image.timestamp)
+        }
     }
 
     private fun startRecording() {
