@@ -866,8 +866,8 @@ class CaptureActivity : Activity() {
                 return@showStudioDialog
             }
             val accountPrefs = getSharedPreferences("obs_google_accounts", MODE_PRIVATE)
-            val sessionToken = accountPrefs.getString("youtube_session_token", null)
-            if (sessionToken.isNullOrBlank() || !accountPrefs.getBoolean("youtube_consent_granted", false)) {
+            val youtubeEmail = accountPrefs.getString("youtube_email", null)
+            if (youtubeEmail.isNullOrBlank() || !accountPrefs.getBoolean("youtube_consent_granted", false)) {
                 Toast.makeText(this, "Conecte o YouTube na seção CONTAS antes de transmitir.", Toast.LENGTH_LONG).show()
                 startActivity(Intent(this, AccountsActivity::class.java))
                 return@showStudioDialog
@@ -876,7 +876,7 @@ class CaptureActivity : Activity() {
             Thread {
                 try {
                     val thumbnailBytes = loadStreamThumbnail()
-                    val result = YouTubeMetadataClient.updateMetadata(sessionToken, title, description, thumbnailBytes)
+                    val result = YouTubeMetadataClient.updateMetadata(this, title, description, thumbnailBytes)
                     runOnUiThread {
                         progress.dismiss()
                         if (!result.optBoolean("ok", false) || !result.optBoolean("thumbnail_uploaded", false)) {
