@@ -95,6 +95,16 @@ impl ObsEngine {
     pub fn set_source_enabled(&mut self, source_id: u64, enabled: bool) -> bool {
         if let Some(source) = self.sources.get_mut(&source_id) { source.enabled = enabled; true } else { false }
     }
+    pub fn remove_scene(&mut self, scene_id: u64) -> bool {
+        let Some(scene) = self.scenes.remove(&scene_id) else { return false };
+        for source_id in scene.sources {
+            self.sources.remove(&source_id);
+        }
+        if self.active_scene == Some(scene_id) {
+            self.active_scene = self.scenes.keys().next().copied();
+        }
+        true
+    }
     pub fn set_active_scene(&mut self, scene_id: u64) -> bool {
         if self.scenes.contains_key(&scene_id) { self.active_scene = Some(scene_id); true } else { false }
     }
@@ -123,6 +133,8 @@ mod tests {
         assert!(engine.set_source_enabled(source, false));
         assert!(engine.remove_source(scene, source));
         assert_eq!(engine.source_count(scene), 0);
+        assert!(engine.remove_scene(scene));
+        assert_eq!(engine.scene_count(), 1);
     }
     #[test] fn output_config_rejects_unsafe_ranges() {
         let mut engine = ObsEngine::new();
