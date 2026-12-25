@@ -1,5 +1,7 @@
 //! Real-time PCM audio mixer primitives owned by the Rust engine.
 use crate::media::AudioFrame;
+#[cfg(test)]
+use crate::media::AudioFormat;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChannelControl {
