@@ -121,6 +121,15 @@ pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeSetSourceP
 }
 
 #[unsafe(no_mangle)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeSetSourceTransform(
+    _env: JNIEnv, _class: JClass, source_id: jlong, x: jfloat, y: jfloat, width: jint, height: jint,
+) -> jboolean {
+    if source_id <= 0 || width <= 0 || height <= 0 || width > 4096 || height > 4096 { return 0; }
+    let Ok(mut state) = engine().lock() else { return 0; };
+    if state.set_source_transform(source_id as u64, x, y, width as u32, height as u32) { 1 } else { 0 }
+}
+
 pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeSetSourceVisual(
     mut env: JNIEnv, _class: JClass, source_id: jlong, bytes: JByteArray, width: jint, height: jint,
 ) -> jboolean {
