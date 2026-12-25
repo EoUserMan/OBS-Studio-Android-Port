@@ -33,7 +33,7 @@ object YouTubeMetadataClient {
     }
     fun updateMetadata(sessionToken: String, title: String, description: String, thumbnail: ByteArray): JSONObject {
         require(thumbnail.isNotEmpty() && thumbnail.size <= 2_000_000) { "A miniatura precisa ter até 2 MB." }
-        val boundary = "OBSAndroid-\${System.currentTimeMillis()}"
+        val boundary = "OBSAndroid-${System.currentTimeMillis()}"
         val conn = connection("/youtube/metadata", "POST")
         conn.doOutput = true
         conn.setRequestProperty("Authorization", "Bearer $sessionToken")
