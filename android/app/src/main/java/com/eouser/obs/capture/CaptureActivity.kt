@@ -34,6 +34,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.opengl.GLSurfaceView
 import android.widget.ScrollView
+import android.widget.SeekBar
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -618,9 +619,12 @@ class CaptureActivity : Activity() {
         box.addView(label("Áudio do dispositivo", 10, white, true))
         mixerDeviceState = label("—   Aguardando captura", 9, muted, false)
         box.addView(mixerDeviceState, LinearLayout.LayoutParams(-1, dp(22)))
-        box.addView(label("Microfone", 10, white, true))
-        mixerMicState = label("—   Microfone não configurado", 9, muted, false)
-        box.addView(mixerMicState, LinearLayout.LayoutParams(-1, dp(22)))
+        addMixerChannel(box, "ÁUDIO DO DISPOSITIVO", "internal")
+        mixerDeviceState = label("—   Aguardando transmissão", 8, muted, false)
+        box.addView(mixerDeviceState, LinearLayout.LayoutParams(-1, dp(19)))
+        addMixerChannel(box, "MICROFONE", "mic")
+        mixerMicState = label("—   Aguardando transmissão", 8, muted, false)
+        box.addView(mixerMicState, LinearLayout.LayoutParams(-1, dp(19)))
         box.addView(space(1, dp(1)).apply { setBackgroundColor(panel3) }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(7); bottomMargin = dp(7) })
         box.addView(label("CONFIGURAÇÕES DE SAÍDA", 11, white, true), LinearLayout.LayoutParams(-1, dp(28)))
         addSettingButton(box, "Resolução", "resolution", arrayOf("Automática", "1280 × 720", "1920 × 1080"))
@@ -631,6 +635,60 @@ class CaptureActivity : Activity() {
         box.addView(space(1, 0), LinearLayout.LayoutParams(1, 0, 1f))
         box.addView(label("Aplicado na próxima transmissão.", 9, muted, false))
         return ScrollView(this).apply { isFillViewport = true; overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS; addView(box) }
+    }
+
+    private fun addMixerChannel(parent: LinearLayout, title: String, channel: String) {
+        val prefs = getSharedPreferences("obs_audio_mixer", MODE_PRIVATE)
+        val volumeKey = if (channel == "internal") "internal_volume" else "mic_volume"
+        val mutedKey = if (channel == "internal") "internal_muted" else "mic_muted"
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(label(title, 8, white, true), LinearLayout.LayoutParams(0, dp(22), 1f))
+        val percent = label(prefs.getInt(volumeKey, 100).toString() + "%", 8, muted, true)
+        header.addView(percent)
+        parent.addView(header)
+        val slider = SeekBar(this).apply {
+            max = 100
+            progress = prefs.getInt(volumeKey, 100).coerceIn(0, 100)
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    percent.text = "$value%"
+                    if (fromUser) {
+                        prefs.edit().putInt(volumeKey, value).apply()
+                        sendMixerSettings()
+                    }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        parent.addView(slider, LinearLayout.LayoutParams(-1, dp(30)))
+        lateinit var mute: Button
+        mute = actionButton(
+            if (prefs.getBoolean(mutedKey, false)) "ATIVAR" else "MUTAR",
+            panel2, white
+        ) {
+            val next = !prefs.getBoolean(mutedKey, false)
+            prefs.edit().putBoolean(mutedKey, next).apply()
+            mute.text = if (next) "ATIVAR" else "MUTAR"
+            sendMixerSettings()
+        }
+        mute.textSize = 8f
+        parent.addView(mute, LinearLayout.LayoutParams(-1, dp(25)).apply { bottomMargin = dp(5) })
+    }
+
+    private fun sendMixerSettings() {
+        if (!::streamButton.isInitialized || !streamButton.text.toString().contains("PARAR")) return
+        val prefs = getSharedPreferences("obs_audio_mixer", MODE_PRIVATE)
+        val update = Intent(this, RtmpStreamingService::class.java).apply {
+            action = RtmpStreamingService.ACTION_MIXER_UPDATE
+            putExtra(RtmpStreamingService.EXTRA_INTERNAL_VOLUME, prefs.getInt("internal_volume", 100) / 100f)
+            putExtra(RtmpStreamingService.EXTRA_MIC_VOLUME, prefs.getInt("mic_volume", 100) / 100f)
+            putExtra(RtmpStreamingService.EXTRA_INTERNAL_MUTED, prefs.getBoolean("internal_muted", false))
+            putExtra(RtmpStreamingService.EXTRA_MIC_MUTED, prefs.getBoolean("mic_muted", false))
+        }
+        startService(update)
     }
 
     private fun addSettingButton(parent: LinearLayout, title: String, key: String, options: Array<String>) {
