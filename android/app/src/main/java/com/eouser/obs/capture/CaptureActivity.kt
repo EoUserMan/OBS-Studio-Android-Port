@@ -16,7 +16,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
-import android.app.AlertDialog
+import android.app.Dialog
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -505,41 +505,85 @@ class CaptureActivity : Activity() {
     }
 
     private fun addSettingButton(parent: LinearLayout, title: String, key: String, options: Array<String>) {
-        val defaults = mapOf("resolution" to "Automática", "fps" to "30", "bitrate" to "2500 kb/s", "quality" to "Equilibrada", "renderer" to "OpenGL ES 3.0")
+        val defaults = mapOf("resolution" to "Automática", "fps" to "30", "bitrate" to "2500 kb/s", "quality" to "Equilibrada")
         val current = settingsPrefs.getString(key, defaults[key]).orEmpty()
-        lateinit var button: Button
-        button = actionButton(title + "  •  " + current + "  ▾", panel2, white) {
-            val selected = settingsPrefs.getString(key, defaults[key])
-            AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(options, options.indexOf(selected).coerceAtLeast(0)) { dialog, which ->
-                settingsPrefs.edit().putString(key, options[which]).apply()
-                if (key == "quality") {
-                    val qualityBitrate = when (options[which]) {
-                        "Econômica" -> "1500 kb/s"
-                        "Alta" -> "8000 kb/s"
-                        else -> "4000 kb/s"
-                    }
-                    settingsPrefs.edit().putString("bitrate", qualityBitrate).apply()
-                    for (i in 0 until parent.childCount) {
-                        val child = parent.getChildAt(i)
-                        if (child.tag == "bitrate" && child is Button) {
-                            child.text = "Taxa de bits  •  $qualityBitrate  ▾"
+        val button = actionButton(title + "  •  " + current + "  ▾", panel2, white) {
+            val selected = settingsPrefs.getString(key, defaults[key]).orEmpty()
+            val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            lateinit var dialog: Dialog
+            options.forEach { option ->
+                val isSelected = option == selected
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), 0, dp(12), 0)
+                    background = rounded(if (isSelected) accentDark else panel2, 10, if (isSelected) accent else panel3)
+                    setOnClickListener {
+                        settingsPrefs.edit().putString(key, option).apply()
+                        if (key == "quality") {
+                            val linkedBitrate = when (option) {
+                                "Econômica" -> "1500 kb/s"
+                                "Alta" -> "8000 kb/s"
+                                else -> "4000 kb/s"
+                            }
+                            settingsPrefs.edit().putString("bitrate", linkedBitrate).apply()
                         }
+                        applyOutputSettings()
+                        button.text = title + "  •  " + option + "  ▾"
+                        refreshSettingLabels(parent)
+                        dialog.dismiss()
                     }
                 }
-                val resolution = if (key == "resolution") options[which] else settingsPrefs.getString("resolution", "Automática")
-                val fps = if (key == "fps") options[which].toIntOrNull() ?: 30 else settingsPrefs.getString("fps", "30")?.toIntOrNull() ?: 30
-                val bitrateText = if (key == "bitrate") options[which] else settingsPrefs.getString("bitrate", "2500 kb/s")
-                val bitrate = when (bitrateText) { "1500 kb/s" -> 1_500_000; "4000 kb/s" -> 4_000_000; "6000 kb/s" -> 6_000_000; "8000 kb/s" -> 8_000_000; else -> 2_500_000 }
-                val width = if (resolution == "1280 × 720") 1280 else if (resolution == "1920 × 1080") 1920 else 0
-                val height = if (resolution == "1280 × 720") 720 else if (resolution == "1920 × 1080") 1080 else 0
-                if (!NativeBridge.nativeSetOutputConfig(width, height, fps, bitrate)) Toast.makeText(this, "Configuração rejeitada pelo motor Rust.", Toast.LENGTH_SHORT).show()
-                button.text = title + "  •  " + options[which] + "  ▾"
-                dialog.dismiss()
-            }.setNegativeButton("FECHAR", null).show()
+                row.addView(label(option, 13, if (isSelected) white else muted, isSelected), LinearLayout.LayoutParams(0, dp(44), 1f))
+                row.addView(label(if (isSelected) "✓" else "○", 15, if (isSelected) accent else muted, true))
+                list.addView(row, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(6) })
+            }
+            dialog = showStudioDialog(title, "Selecione uma opção. A escolha será aplicada à próxima transmissão.", list, null, null)
         }
         button.textSize = 8f
         button.tag = key
         parent.addView(button, LinearLayout.LayoutParams(-1, dp(27)).apply { bottomMargin = dp(3) })
+    }
+
+    private fun refreshSettingLabels(parent: LinearLayout) {
+        for (i in 0 until parent.childCount) {
+            val child = parent.getChildAt(i)
+            if (child is Button) {
+                val key = child.tag as? String ?: continue
+                val title = when (key) {
+                    "resolution" -> "Resolução"
+                    "fps" -> "FPS"
+                    "bitrate" -> "Taxa de bits"
+                    "quality" -> "Qualidade"
+                    else -> continue
+                }
+                val fallback = when (key) {
+                    "resolution" -> "Automática"
+                    "fps" -> "30"
+                    "bitrate" -> "2500 kb/s"
+                    else -> "Equilibrada"
+                }
+                child.text = title + "  •  " + settingsPrefs.getString(key, fallback) + "  ▾"
+            }
+        }
+    }
+
+    private fun applyOutputSettings() {
+        val resolution = settingsPrefs.getString("resolution", "Automática")
+        val fps = settingsPrefs.getString("fps", "30")?.toIntOrNull() ?: 30
+        val bitrateText = settingsPrefs.getString("bitrate", "2500 kb/s")
+        val bitrate = when (bitrateText) {
+            "1500 kb/s" -> 1_500_000
+            "4000 kb/s" -> 4_000_000
+            "6000 kb/s" -> 6_000_000
+            "8000 kb/s" -> 8_000_000
+            else -> 2_500_000
+        }
+        val width = if (resolution == "1280 × 720") 1280 else if (resolution == "1920 × 1080") 1920 else 0
+        val height = if (resolution == "1280 × 720") 720 else if (resolution == "1920 × 1080") 1080 else 0
+        if (!NativeBridge.nativeSetOutputConfig(width, height, fps, bitrate)) {
+            Toast.makeText(this, "Configuração rejeitada pelo motor Rust.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun requestScreenCapture() {
@@ -705,6 +749,77 @@ class CaptureActivity : Activity() {
     override fun onPause() {
         if (::preview.isInitialized) preview.onPause()
         super.onPause()
+    }
+
+    private fun studioInput(hintText: String, multiline: Boolean = false): EditText =
+        EditText(this).apply {
+            hint = hintText
+            textSize = 13f
+            setTextColor(white)
+            setHintTextColor(muted)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = rounded(panel2, 10, panel3)
+            if (multiline) {
+                minLines = 3
+                gravity = Gravity.TOP or Gravity.START
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            } else {
+                isSingleLine = true
+                inputType = android.text.InputType.TYPE_CLASS_TEXT
+            }
+        }
+
+    private fun studioChoice(symbol: String, title: String, description: String, action: () -> Unit): View =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(6), dp(10), dp(6))
+            background = rounded(panel2, 10, panel3)
+            setOnClickListener { action() }
+            addView(label(symbol, 19, accent, true), LinearLayout.LayoutParams(dp(34), -1))
+            val texts = LinearLayout(this@CaptureActivity).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+            texts.addView(label(title, 12, white, true))
+            texts.addView(label(description, 9, muted, false))
+            addView(texts, LinearLayout.LayoutParams(0, -1, 1f))
+            addView(label("›", 20, muted, false))
+        }
+
+    private fun showStudioDialog(
+        title: String,
+        subtitle: String,
+        body: View,
+        positiveLabel: String? = "OK",
+        onPositive: (() -> Unit)? = null
+    ): Dialog {
+        val dialog = Dialog(this)
+        val shell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(14))
+            background = rounded(panel, 18, panel3)
+        }
+        shell.addView(label(title, 17, white, true), LinearLayout.LayoutParams(-1, dp(30)))
+        if (subtitle.isNotBlank()) shell.addView(label(subtitle, 10, muted, false), LinearLayout.LayoutParams(-1, dp(38)))
+        shell.addView(body, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        val footer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        footer.addView(actionButton("CANCELAR", panel2, muted) { dialog.dismiss() },
+            LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(7) })
+        if (positiveLabel != null && onPositive != null) {
+            footer.addView(actionButton(positiveLabel, accentDark, white) {
+                onPositive()
+                dialog.dismiss()
+            }, LinearLayout.LayoutParams(0, dp(40), 1f))
+        } else if (positiveLabel != null) {
+            footer.addView(actionButton(positiveLabel, accentDark, white) { dialog.dismiss() },
+                LinearLayout.LayoutParams(0, dp(40), 1f))
+        }
+        shell.addView(footer, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(14) })
+        dialog.setContentView(shell)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels - dp(36)).coerceAtMost(dp(460)),
+            android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+        return dialog
     }
 
     private fun label(text: String, size: Int, color: Int, bold: Boolean): TextView =
