@@ -22,6 +22,9 @@ class RtmpStreamingService : Service(), ConnectChecker {
         const val EXTRA_RESULT_CODE = "stream_result_code"
         const val EXTRA_RESULT_DATA = "stream_result_data"
         const val EXTRA_URL = "stream_url"
+        const val EXTRA_STREAM_TITLE = "stream_title"
+        const val EXTRA_STREAM_DESCRIPTION = "stream_description"
+        const val EXTRA_STREAM_THUMBNAIL = "stream_thumbnail"
         const val EXTRA_STATUS = "stream_status"
         const val EXTRA_ERROR = "stream_error"
         const val EXTRA_FPS = "stream_fps"
@@ -33,6 +36,9 @@ class RtmpStreamingService : Service(), ConnectChecker {
     }
 
     private var display: RtmpDisplay? = null
+    private var streamTitle: String = "OBS Android"
+    private var streamDescription: String = ""
+    private var streamThumbnail: String = ""
 
     override fun onCreate() {
         super.onCreate()
@@ -66,6 +72,9 @@ class RtmpStreamingService : Service(), ConnectChecker {
         @Suppress("DEPRECATION")
         val data = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
         val url = intent.getStringExtra(EXTRA_URL).orEmpty()
+        streamTitle = intent.getStringExtra(EXTRA_STREAM_TITLE)?.take(100) ?: "OBS Android"
+        streamDescription = intent.getStringExtra(EXTRA_STREAM_DESCRIPTION)?.take(5000).orEmpty()
+        streamThumbnail = intent.getStringExtra(EXTRA_STREAM_THUMBNAIL).orEmpty()
         if (data == null || resultCode != android.app.Activity.RESULT_OK || !url.startsWith("rtmp", true)) {
             publish("error", "Permissão de captura ou endereço RTMP inválido.")
             stopSelf()
