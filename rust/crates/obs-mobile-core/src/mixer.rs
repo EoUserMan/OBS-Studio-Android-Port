@@ -1,5 +1,5 @@
 //! Real-time PCM audio mixer primitives owned by the Rust engine.
-use crate::media::{AudioFormat, AudioFrame};
+use crate::media::AudioFrame;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChannelControl {
@@ -25,7 +25,6 @@ pub enum MixerError { InvalidFrame, IncompatibleFormat, InvalidControl }
 
 #[derive(Debug, Clone, Default)]
 pub struct AudioMixer {
-    format: Option<AudioFormat>,
     controls: Vec<ChannelControl>,
     meters: Vec<Meter>,
 }
