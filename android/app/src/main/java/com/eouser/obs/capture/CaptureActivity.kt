@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap.CompressFormat
+import android.graphics.RectF
 import android.net.Uri
 import java.io.ByteArrayOutputStream
 import com.eouser.obs.R
@@ -896,29 +897,55 @@ class CaptureActivity : Activity() {
     }
 
     private fun loadStreamThumbnail(): ByteArray {
-        val bitmap = if (!selectedStreamThumbnail.isNullOrBlank()) {
+        val customImage = !selectedStreamThumbnail.isNullOrBlank()
+        val source = if (customImage) {
             contentResolver.openInputStream(Uri.parse(selectedStreamThumbnail!!))?.use { BitmapFactory.decodeStream(it) }
                 ?: throw IllegalStateException("Não foi possível abrir a miniatura selecionada.")
         } else {
             BitmapFactory.decodeResource(resources, R.drawable.obs_logo)
-                ?: throw IllegalStateException("Não foi possível carregar a miniatura padrão.")
+                ?: throw IllegalStateException("Não foi possível carregar a logo padrão.")
         }
-        val scale = minOf(1f, 1280f / bitmap.width, 720f / bitmap.height)
-        val outputBitmap = if (scale < 1f) Bitmap.createScaledBitmap(
-            bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
-            (bitmap.height * scale).toInt().coerceAtLeast(1), true
-        ) else bitmap
+        val banner = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(banner)
+        canvas.drawColor(Color.rgb(9, 12, 18))
+        val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        if (customImage) {
+            val scale = minOf(1280f / source.width, 720f / source.height)
+            val width = source.width * scale
+            val height = source.height * scale
+            val target = RectF((1280f - width) / 2f, (720f - height) / 2f,
+                (1280f + width) / 2f, (720f + height) / 2f)
+            canvas.drawBitmap(source, null, target, imagePaint)
+        } else {
+            canvas.drawBitmap(source, null, RectF(90f, 145f, 510f, 565f), imagePaint)
+            val heading = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 66f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val subtitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(91, 142, 255)
+                textSize = 39f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val detail = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(180, 190, 210)
+                textSize = 28f
+            }
+            canvas.drawText("OBS ANDROID", 570f, 300f, heading)
+            canvas.drawText("COUNTDOWN ATÉ O NATAL", 575f, 380f, subtitle)
+            canvas.drawText("TRANSMISSÃO AO VIVO", 578f, 445f, detail)
+        }
+        source.recycle()
         for (quality in listOf(88, 78, 68, 58)) {
             val output = ByteArrayOutputStream()
-            outputBitmap.compress(CompressFormat.JPEG, quality, output)
+            banner.compress(CompressFormat.JPEG, quality, output)
             if (output.size() <= 2_000_000) {
-                if (outputBitmap !== bitmap) outputBitmap.recycle()
-                bitmap.recycle()
+                banner.recycle()
                 return output.toByteArray()
             }
         }
-        if (outputBitmap !== bitmap) outputBitmap.recycle()
-        bitmap.recycle()
+        banner.recycle()
         throw IllegalStateException("A miniatura ficou maior que 2 MB. Escolha uma imagem menor.")
     }
 
