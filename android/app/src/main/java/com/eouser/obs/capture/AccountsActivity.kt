@@ -2,7 +2,6 @@ package com.eouser.obs.capture
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.ProgressDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -21,7 +20,6 @@ import com.google.android.gms.common.api.ApiException
 
 class AccountsActivity : Activity() {
     companion object {
-        private const val WEB_CLIENT_ID = "879481206611-2f4bdjsjhooivli4adj8t43kt540i3bt.apps.googleusercontent.com"
         private const val YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube"
         private const val REQUEST_GOOGLE = 7101
         private const val REQUEST_YOUTUBE = 7102
@@ -79,7 +77,7 @@ class AccountsActivity : Activity() {
         root.addView(destinationsRow)
         root.addView(txt("Kick e Facebook Live não fazem parte dos destinos deste projeto.", 9, muted, false).apply { setPadding(0, dp(5), 0, 0) })
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(txt("A autorização do YouTube é armazenada no servidor seguro. O login Google independente não concede acesso ao canal.", 9, muted, false))
+        root.addView(txt("A autorização do YouTube é solicitada separadamente do login Google. Os dados da live são enviados diretamente pela API oficial do YouTube.", 9, muted, false))
 
         setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
         refreshStatuses()
@@ -90,8 +88,6 @@ class AccountsActivity : Activity() {
             .requestEmail()
         if (forYouTube) {
             builder.requestScopes(com.google.android.gms.common.api.Scope(YOUTUBE_SCOPE))
-            builder.requestIdToken(WEB_CLIENT_ID)
-            builder.requestServerAuthCode(WEB_CLIENT_ID, true)
         }
         val client = GoogleSignIn.getClient(this, builder.build())
         startActivityForResult(client.signInIntent, if (forYouTube) REQUEST_YOUTUBE else REQUEST_GOOGLE)
@@ -138,37 +134,24 @@ class AccountsActivity : Activity() {
     }
 
     private fun handleYouTubeAuthorization(account: GoogleSignInAccount) {
-        val authCode = account.serverAuthCode
-        if (authCode.isNullOrBlank()) {
-            showAuthError("O Google não retornou o código de autorização do YouTube. Confira o Web Client ID e tente novamente.")
+        val hasYouTubeScope = account.grantedScopes.any { it.scopeUri == YOUTUBE_SCOPE }
+        if (!hasYouTubeScope) {
+            showAuthError("A autorização do YouTube não foi concedida. Tente conectar novamente e aceite a permissão solicitada.")
             return
         }
-        val progress = ProgressDialog.show(this, "Conectando YouTube", "Trocando autorização com o servidor seguro...", true, false)
-        Thread {
-            try {
-                val result = YouTubeMetadataClient.exchangeCode(authCode)
-                val sessionToken = result.optString("session_token")
-                val email = result.optString("email")
-                if (sessionToken.isBlank() || email.isBlank()) throw IllegalStateException("O servidor não retornou uma sessão válida.")
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                    .putString("youtube_email", email)
-                    .putString("youtube_session_token", sessionToken)
-                    .putBoolean("youtube_consent_granted", true)
-                    .apply()
-                runOnUiThread {
-                    progress.dismiss()
-                    refreshStatuses()
-                    AlertDialog.Builder(this).setTitle("YouTube conectado")
-                        .setMessage("Conta autorizada: $email\n\nO OBS Android já pode atualizar título, descrição e miniatura das transmissões do canal.")
-                        .setPositiveButton("OK", null).show()
-                }
-            } catch (error: Exception) {
-                runOnUiThread {
-                    progress.dismiss()
-                    showAuthError(error.message ?: "Falha ao concluir a conexão segura com o YouTube.")
-                }
-            }
-        }.start()
+        val email = account.email.orEmpty()
+        if (email.isBlank()) {
+            showAuthError("O Google não retornou o e-mail da conta autorizada.")
+            return
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putString("youtube_email", email)
+            .putBoolean("youtube_consent_granted", true)
+            .apply()
+        refreshStatuses()
+        AlertDialog.Builder(this).setTitle("YouTube conectado")
+            .setMessage("Conta autorizada: $email\n\nO OBS Android poderá atualizar o título, a descrição e a miniatura pelo YouTube Data API antes de iniciar a transmissão.")
+            .setPositiveButton("OK", null).show()
     }
 
     private fun refreshStatuses() {
