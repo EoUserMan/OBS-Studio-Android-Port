@@ -87,6 +87,30 @@ pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeTakeLatest
 }
 
 
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeComposeFrame(
+    mut env: JNIEnv, _class: JClass, bytes: JByteArray, width: jint, height: jint, timestamp_ns: jlong,
+) -> jbyteArray {
+    if width <= 0 || height <= 0 || timestamp_ns < 0 || width > 4096 || height > 4096 {
+        return std::ptr::null_mut();
+    }
+    let Ok(data) = env.convert_byte_array(&bytes) else { return std::ptr::null_mut(); };
+    let Some(frame) = VideoFrame::new(width as u32, height as u32, PixelFormat::Rgba8888, timestamp_ns as u64, data) else {
+        return std::ptr::null_mut();
+    };
+    if !frame.is_well_formed() { return std::ptr::null_mut(); }
+    let composed = engine().lock().ok().map(|state| state.compose_active_scene(&frame)).unwrap_or(frame);
+    let mut packed = Vec::with_capacity(8 + composed.data.len());
+    packed.extend_from_slice(&composed.width.get().to_le_bytes());
+    packed.extend_from_slice(&composed.height.get().to_le_bytes());
+    packed.extend_from_slice(&composed.data);
+    match env.byte_array_from_slice(&packed) {
+        Ok(array) => array.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeSetSourceVisual(
     mut env: JNIEnv, _class: JClass, source_id: jlong, bytes: JByteArray, width: jint, height: jint,
