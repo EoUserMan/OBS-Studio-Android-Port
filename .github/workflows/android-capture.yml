@@ -46,6 +46,12 @@ jobs:
         run: |
           cargo ndk --target aarch64-linux-android --platform 26 --output-dir ../android/app/src/main/jniLibs build --release -p obs-mobile-core
 
+      - name: Restore stable Android debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: obs-android-debug-keystore-v1
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
