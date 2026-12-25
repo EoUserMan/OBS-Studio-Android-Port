@@ -40,6 +40,9 @@ class CaptureActivity : Activity() {
     private lateinit var recordButton: Button
     private lateinit var streamButton: Button
     private var pendingStreamUrl: String? = null
+    private var selectedStreamThumbnail: String? = null
+    private var pendingStreamTitle: String = ""
+    private var pendingStreamDescription: String = ""
     private val requestAudioPermission = 4202
     private lateinit var previewPlaceholder: TextView
     private lateinit var sceneList: LinearLayout
@@ -736,6 +739,9 @@ class CaptureActivity : Activity() {
                     putExtra(RtmpStreamingService.EXTRA_RESULT_CODE, resultCode)
                     putExtra(RtmpStreamingService.EXTRA_RESULT_DATA, data)
                     putExtra(RtmpStreamingService.EXTRA_URL, url)
+                    putExtra(RtmpStreamingService.EXTRA_STREAM_TITLE, pendingStreamTitle)
+                    putExtra(RtmpStreamingService.EXTRA_STREAM_DESCRIPTION, pendingStreamDescription)
+                    putExtra(RtmpStreamingService.EXTRA_STREAM_THUMBNAIL, selectedStreamThumbnail ?: "android.resource://$packageName/" + R.drawable.obs_logo)
                     val prefs = getSharedPreferences("obs_encoder_settings", MODE_PRIVATE)
                     putExtra(RtmpStreamingService.EXTRA_FPS, prefs.getString("fps", "30")?.toIntOrNull() ?: 30)
                     putExtra(RtmpStreamingService.EXTRA_BITRATE, when (prefs.getString("bitrate", "2500 kb/s")) {
@@ -750,6 +756,14 @@ class CaptureActivity : Activity() {
                 status.text = "  CONECTANDO AO RTMP"
             } else {
                 Toast.makeText(this, "Permissão de captura não concedida.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        if (requestCode == 4203) {
+            if (resultCode == RESULT_OK && data?.data != null) {
+                selectedStreamThumbnail = data.data.toString()
+                try { contentResolver.takePersistableUriPermission(data.data!!, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+                Toast.makeText(this, "Thumbnail selecionada.", Toast.LENGTH_SHORT).show()
             }
             return
         }
@@ -802,18 +816,52 @@ class CaptureActivity : Activity() {
             setText("rtmps://a.rtmps.youtube.com/live2/")
         }
         val key = studioInput("Chave de transmissão do YouTube").apply { setSingleLine(true) }
+        val titleInput = studioInput("Título da transmissão").apply {
+            setSingleLine(true)
+            setText(settingsPrefs.getString("stream_title", "Countdown até o Natal"))
+        }
+        val descriptionInput = studioInput("Descrição da transmissão").apply {
+            minLines = 2
+            maxLines = 3
+            setText(settingsPrefs.getString("stream_description", "Acompanhe a contagem regressiva para o Natal ao vivo!"))
+        }
+        val thumbnailLabel = label(
+            if (selectedStreamThumbnail == null) "Thumbnail: banner padrão do OBS Android" else "Thumbnail personalizada selecionada",
+            10, muted, false
+        )
+        val chooseThumbnail = actionButton("ESCOLHER THUMBNAIL", panel2, white) {
+            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            startActivityForResult(picker, 4203)
+        }
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(server, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(10) })
+            addView(titleInput, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
+            addView(descriptionInput, LinearLayout.LayoutParams(-1, dp(76)).apply { bottomMargin = dp(8) })
+            addView(thumbnailLabel, LinearLayout.LayoutParams(-1, dp(26)))
+            addView(chooseThumbnail, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(10) })
+            addView(server, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(8) })
             addView(key, LinearLayout.LayoutParams(-1, dp(44)))
         }
-        showStudioDialog("Transmitir ao vivo", "Use a URL e a chave fornecidas pelo YouTube Studio. A chave não será salva.", form, "INICIAR LIVE") {
+        showStudioDialog("Preparar transmissão", "Informe os dados e a chave RTMP do YouTube. Sem thumbnail personalizada, será usado o banner padrão do aplicativo.", form, "CONTINUAR") {
+            val title = titleInput.text.toString().trim()
+            val description = descriptionInput.text.toString().trim()
             val base = server.text.toString().trim().trimEnd('/')
             val streamKey = key.text.toString().trim()
+            if (title.isBlank() || description.isBlank()) {
+                Toast.makeText(this, "Preencha o título e a descrição.", Toast.LENGTH_LONG).show()
+                return@showStudioDialog
+            }
             if (!base.startsWith("rtmp", true) || streamKey.isBlank() || streamKey.contains("/")) {
                 Toast.makeText(this, "Informe um servidor RTMP válido e uma chave.", Toast.LENGTH_LONG).show()
                 return@showStudioDialog
             }
+            pendingStreamTitle = title
+            pendingStreamDescription = description
+            settingsPrefs.edit().putString("stream_title", title).putString("stream_description", description).apply()
             pendingStreamUrl = "$base/$streamKey"
             if (captureActive) {
                 stopService(Intent(this, ScreenCaptureService::class.java))
