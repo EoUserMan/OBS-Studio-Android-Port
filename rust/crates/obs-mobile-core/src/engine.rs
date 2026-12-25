@@ -139,10 +139,18 @@ impl ObsEngine {
             if !source.enabled || !matches!(source.kind, SourceType::Image | SourceType::Text | SourceType::Browser) { continue; }
             let Some(visual) = self.source_visuals.get(source_id) else { continue };
             let slot = overlay_index.min(5) as f32;
+            let max_width_px = output.width.get() as f32 * 0.44;
+            let max_height_px = output.height.get() as f32 * 0.26;
+            let scale = (max_width_px / visual.width.get() as f32)
+                .min(max_height_px / visual.height.get() as f32);
+            let width = visual.width.get() as f32 * scale / output.width.get() as f32;
+            let height = visual.height.get() as f32 * scale / output.height.get() as f32;
+            let slot_x = 0.04 + (slot % 2.0) * 0.48;
+            let slot_y = 0.04 + (slot / 2.0).floor() * 0.30;
             let transform = Transform {
-                x: 0.04 + (slot % 2.0) * 0.48,
-                y: 0.04 + (slot / 2.0).floor() * 0.30,
-                width: 0.44, height: 0.26, rotation_degrees: 0.0, opacity: 1.0,
+                x: slot_x + (0.44 - width) * 0.5,
+                y: slot_y + (0.26 - height) * 0.5,
+                width, height, rotation_degrees: 0.0, opacity: 1.0,
             };
             let _ = composite_rgba(&mut output.data, output.width.get(), output.height.get(), visual, transform);
             overlay_index += 1;
