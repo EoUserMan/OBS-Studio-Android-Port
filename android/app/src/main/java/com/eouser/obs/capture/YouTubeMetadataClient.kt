@@ -18,6 +18,9 @@ object YouTubeMetadataClient {
         thumbnail: ByteArray,
         streamKey: String
     ): JSONObject {
+        require(title.isNotBlank() && title.length <= 100) { "O título deve ter no máximo 100 caracteres." }
+        require(description.length <= 5000) { "A descrição deve ter no máximo 5.000 caracteres." }
+        require(streamKey.isNotBlank()) { "Informe a chave RTMP do canal." }
         require(thumbnail.isNotEmpty() && thumbnail.size <= 2_000_000) {
             "A miniatura precisa ter até 2 MB."
         }
