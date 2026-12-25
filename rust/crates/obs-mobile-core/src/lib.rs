@@ -6,6 +6,7 @@
 mod android_jni;
 
 pub mod capture;
+pub mod engine;
 pub mod gpu;
 pub mod media;
 pub mod pipeline;
@@ -13,6 +14,7 @@ pub mod render;
 pub mod scene;
 
 pub use capture::{CaptureError, CaptureState, CaptureStats, ScreenCapture};
+pub use engine::{ObsEngine, OutputConfig, SourceType};
 pub use gpu::{GpuBackend, GpuCapabilities, GpuConfig, GpuSelectionError, select_backend};
 pub use media::{AudioFormat, AudioFrame, PixelFormat, VideoFrame};
 pub use pipeline::{EngineState, Pipeline, PipelineError};
