@@ -297,7 +297,10 @@ class CaptureActivity : Activity() {
         addSceneRow("Cena principal", 0)
         val sceneScroll = ScrollView(this).apply { overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS; addView(sceneList) }
         box.addView(sceneScroll, LinearLayout.LayoutParams(-1, 0, 1.1f))
-        box.addView(label("FONTES", 9, white, true), LinearLayout.LayoutParams(-1, dp(30)))
+        val sourcesHeader = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        sourcesHeader.addView(label("FONTES", 9, white, true), LinearLayout.LayoutParams(0, dp(30), 1f))
+        sourcesHeader.addView(actionButton("+", accentDark, white) { showAddSourceDialog() }, LinearLayout.LayoutParams(dp(30), dp(27)))
+        box.addView(sourcesHeader)
         sourceList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val sourceScroll = ScrollView(this).apply { overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS; addView(sourceList) }
         box.addView(sourceScroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -313,10 +316,8 @@ class CaptureActivity : Activity() {
             setOnClickListener { selectScene(index) }
             setOnLongClickListener {
                 if (sceneNames.size > 1) {
-                    AlertDialog.Builder(this@CaptureActivity).setTitle("Remover cena")
-                        .setMessage("Deseja remover esta cena?")
-                        .setNegativeButton("Cancelar", null)
-                        .setPositiveButton("Remover") { _, _ -> removeSceneAt(index) }.show()
+                    val confirm = label("Deseja remover “" + sceneNames[index] + "” e suas fontes?", 13, white, false)
+                    showStudioDialog("Remover cena", "Esta ação não pode ser desfeita.", confirm, "REMOVER") { removeSceneAt(index) }
                 } else Toast.makeText(this@CaptureActivity, "Mantenha pelo menos uma cena.", Toast.LENGTH_SHORT).show()
                 true
             }
@@ -377,33 +378,42 @@ class CaptureActivity : Activity() {
     }
 
     private fun showNewSceneDialog() {
-        val field = EditText(this).apply { hint = "Nome da cena"; setSingleLine(true) }
-        AlertDialog.Builder(this).setTitle("Criar cena").setView(field)
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Criar") { _, _ ->
-                val name = field.text.toString().trim().ifBlank { "Cena " + (sceneNames.size + 1) }
-                val cleanName = name.take(32)
-                val nativeId = runCatching { NativeBridge.nativeCreateScene(cleanName) }.getOrDefault(0L)
-                if (nativeId <= 0L) { Toast.makeText(this, "O motor Rust não conseguiu criar a cena.", Toast.LENGTH_LONG).show(); return@setPositiveButton }
-                sceneNames.add(cleanName)
-                sceneNativeIds.add(nativeId)
-                selectedScene = sceneNames.lastIndex
-                NativeBridge.nativeSetActiveScene(nativeId)
-                saveSceneState()
-                rebuildSceneRows()
-            }.show()
+        val field = studioInput("Nome da cena").apply { setSingleLine(true) }
+        showStudioDialog("Nova cena", "Crie um espaço separado para organizar suas fontes.", field, "CRIAR") {
+            val cleanName = field.text.toString().trim().ifBlank { "Cena " + (sceneNames.size + 1) }.take(32)
+            val nativeId = runCatching { NativeBridge.nativeCreateScene(cleanName) }.getOrDefault(0L)
+            if (nativeId <= 0L) {
+                Toast.makeText(this, "O motor Rust não conseguiu criar a cena.", Toast.LENGTH_LONG).show()
+                return@showStudioDialog
+            }
+            sceneNames.add(cleanName)
+            sceneNativeIds.add(nativeId)
+            selectedScene = sceneNames.lastIndex
+            NativeBridge.nativeSetActiveScene(nativeId)
+            saveSceneState()
+            rebuildSceneRows()
+        }
     }
 
     private fun showAddSourceDialog() {
-        val types = arrayOf("Captura de tela", "Texto", "Imagem", "Página da web")
-        AlertDialog.Builder(this).setTitle("Adicionar fonte à cena").setItems(types) { _, which ->
-            when (which) {
-                0 -> { addSceneSource(SceneSource("Captura de tela", "screen", "device", 0L)); if (!captureActive) requestScreenCapture() }
-                1 -> showTextSourceDialog()
-                2 -> pickImageSource()
-                3 -> showWebSourceDialog()
-            }
-        }.show()
+        val choices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val entries = listOf(
+            Triple("▣", "Captura de tela", "Exibir a tela do dispositivo"),
+            Triple("T", "Texto", "Adicionar texto personalizado"),
+            Triple("▧", "Imagem", "Escolher uma imagem do aparelho"),
+            Triple("◎", "Página da web", "Adicionar uma URL HTTPS")
+        )
+        entries.forEachIndexed { index, entry ->
+            choices.addView(studioChoice(entry.first, entry.second, entry.third) {
+                when (index) {
+                    0 -> { addSceneSource(SceneSource("Captura de tela", "screen", "device", 0L)); if (!captureActive) requestScreenCapture() }
+                    1 -> showTextSourceDialog()
+                    2 -> pickImageSource()
+                    3 -> showWebSourceDialog()
+                }
+            }, LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(6) })
+        }
+        showStudioDialog("Adicionar fonte", "Escolha o conteúdo que deseja inserir nesta cena.", choices, null, null)
     }
 
     private fun addSceneSource(source: SceneSource) {
@@ -455,24 +465,27 @@ class CaptureActivity : Activity() {
     }
 
     private fun showTextSourceDialog() {
-        val name = EditText(this).apply { hint = "Nome da fonte"; setSingleLine(true); setText("Texto") }
-        val content = EditText(this).apply { hint = "Texto para exibir"; minLines = 2 }
-        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0); addView(name); addView(content) }
-        AlertDialog.Builder(this).setTitle("Fonte de texto").setView(form).setNegativeButton("Cancelar", null)
-            .setPositiveButton("Adicionar") { _, _ ->
-                if (content.text.isNotBlank()) addSceneSource(SceneSource(name.text.toString().ifBlank { "Texto" }, "text", content.text.toString(), 0L))
-                else Toast.makeText(this, "Digite o texto da fonte.", Toast.LENGTH_SHORT).show()
-            }.show()
+        val name = studioInput("Nome da fonte").apply { setSingleLine(true); setText("Texto") }
+        val content = studioInput("Digite o texto que aparecerá na cena", multiline = true)
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(name, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(10) })
+            addView(content, LinearLayout.LayoutParams(-1, dp(104)))
+        }
+        showStudioDialog("Fonte de texto", "Configure o nome e o conteúdo da fonte.", form, "ADICIONAR") {
+            if (content.text.isNotBlank()) {
+                addSceneSource(SceneSource(name.text.toString().ifBlank { "Texto" }, "text", content.text.toString(), 0L))
+            } else Toast.makeText(this, "Digite o texto da fonte.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun showWebSourceDialog() {
-        val url = EditText(this).apply { hint = "https://exemplo.com"; setSingleLine(true) }
-        AlertDialog.Builder(this).setTitle("Fonte de página da web").setView(url).setNegativeButton("Cancelar", null)
-            .setPositiveButton("Adicionar") { _, _ ->
-                val value = url.text.toString().trim()
-                if (value.startsWith("https://")) addSceneSource(SceneSource("Página da web", "web", value, 0L))
-                else Toast.makeText(this, "Use um endereço HTTPS.", Toast.LENGTH_LONG).show()
-            }.show()
+        val url = studioInput("https://exemplo.com").apply { setSingleLine(true) }
+        showStudioDialog("Fonte de página da web", "Informe um endereço seguro começando com HTTPS.", url, "ADICIONAR") {
+            val value = url.text.toString().trim()
+            if (value.startsWith("https://")) addSceneSource(SceneSource("Página da web", "web", value, 0L))
+            else Toast.makeText(this, "Use um endereço HTTPS.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun pickImageSource() {
@@ -676,35 +689,38 @@ class CaptureActivity : Activity() {
             streamButton.text = "↗  TRANSMITIR"
             return
         }
-        val server = EditText(this).apply { hint = "Servidor RTMP/RTMPS"; setSingleLine(true); setText("rtmps://a.rtmps.youtube.com/live2/") }
-        val key = EditText(this).apply { hint = "Chave de transmissão do YouTube"; setSingleLine(true) }
-        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0); addView(server); addView(key) }
-        AlertDialog.Builder(this).setTitle("Transmitir ao vivo").setMessage("Use a URL e a chave fornecidas pelo YouTube Studio. A chave será usada apenas nesta sessão e não será salva.")
-            .setView(form).setNegativeButton("CANCELAR", null)
-            .setPositiveButton("INICIAR LIVE") { _, _ ->
-                val base = server.text.toString().trim().trimEnd('/')
-                val streamKey = key.text.toString().trim()
-                if (!base.startsWith("rtmp", true) || streamKey.isBlank() || streamKey.contains("/")) {
-                    Toast.makeText(this, "Informe um servidor RTMP válido e uma chave.", Toast.LENGTH_LONG).show()
-                    return@setPositiveButton
-                }
-                pendingStreamUrl = "$base/$streamKey"
-                if (captureActive) {
-                    stopService(Intent(this, ScreenCaptureService::class.java))
-                    captureActive = false
-                    recordingActive = false
-                    recordingPending = false
-                    recordButton.isEnabled = false
-                    recordButton.text = "●   GRAVAR"
-                    previewPlaceholder.visibility = View.VISIBLE
-                    captureButton.text = "▶   INICIAR CAPTURA"
-                }
-                if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), requestAudioPermission)
-                } else {
-                    requestStreamProjection()
-                }
-            }.show()
+        val server = studioInput("Servidor RTMP/RTMPS").apply {
+            setSingleLine(true)
+            setText("rtmps://a.rtmps.youtube.com/live2/")
+        }
+        val key = studioInput("Chave de transmissão do YouTube").apply { setSingleLine(true) }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(server, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(10) })
+            addView(key, LinearLayout.LayoutParams(-1, dp(44)))
+        }
+        showStudioDialog("Transmitir ao vivo", "Use a URL e a chave fornecidas pelo YouTube Studio. A chave não será salva.", form, "INICIAR LIVE") {
+            val base = server.text.toString().trim().trimEnd('/')
+            val streamKey = key.text.toString().trim()
+            if (!base.startsWith("rtmp", true) || streamKey.isBlank() || streamKey.contains("/")) {
+                Toast.makeText(this, "Informe um servidor RTMP válido e uma chave.", Toast.LENGTH_LONG).show()
+                return@showStudioDialog
+            }
+            pendingStreamUrl = "$base/$streamKey"
+            if (captureActive) {
+                stopService(Intent(this, ScreenCaptureService::class.java))
+                captureActive = false
+                recordingActive = false
+                recordingPending = false
+                recordButton.isEnabled = false
+                recordButton.text = "●   GRAVAR"
+                previewPlaceholder.visibility = View.VISIBLE
+                captureButton.text = "▶   INICIAR CAPTURA"
+            }
+            if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), requestAudioPermission)
+            } else requestStreamProjection()
+        }
     }
 
     private fun toggleRecording() {
