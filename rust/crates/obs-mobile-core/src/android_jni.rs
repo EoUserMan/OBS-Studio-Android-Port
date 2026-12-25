@@ -1,6 +1,8 @@
 //! JNI entry points used by the Android MediaProjection adapter.
 
 use std::sync::{Mutex, OnceLock};
+use jni::objects::JString;
+use crate::engine::{ObsEngine, OutputConfig, SourceType};
 
 use jni::objects::{JByteArray, JClass};
 use jni::sys::{jboolean, jbyteArray, jint, jlong};
@@ -80,4 +82,68 @@ pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeTakeLatest
         Ok(array) => array.into_raw(),
         Err(_) => std::ptr::null_mut(),
     }
+}
+
+static OBS_ENGINE: OnceLock<Mutex<ObsEngine>> = OnceLock::new();
+fn engine() -> &'static Mutex<ObsEngine> { OBS_ENGINE.get_or_init(|| Mutex::new(ObsEngine::new())) }
+
+fn java_string(env: &mut JNIEnv, value: &JString) -> Option<String> {
+    env.get_string(value).ok().map(|s| s.into())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeCreateScene(
+    mut env: JNIEnv, _class: JClass, name: JString
+) -> jlong {
+    let Some(name) = java_string(&mut env, &name) else { return 0 };
+    let Ok(mut state) = engine().lock() else { return 0 };
+    state.create_scene(&name).unwrap_or(0) as jlong
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeAddSource(
+    mut env: JNIEnv, _class: JClass, scene_id: jlong, name: JString, kind: JString
+) -> jlong {
+    if scene_id <= 0 { return 0; }
+    let (Some(name), Some(kind)) = (java_string(&mut env, &name), java_string(&mut env, &kind)) else { return 0 };
+    let Some(kind) = SourceType::parse(&kind) else { return 0 };
+    let Ok(mut state) = engine().lock() else { return 0 };
+    state.add_source(scene_id as u64, &name, kind).unwrap_or(0) as jlong
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeRemoveSource(
+    _env: JNIEnv, _class: JClass, scene_id: jlong, source_id: jlong
+) -> jboolean {
+    if scene_id <= 0 || source_id <= 0 { return 0; }
+    let Ok(mut state) = engine().lock() else { return 0 };
+    if state.remove_source(scene_id as u64, source_id as u64) { 1 } else { 0 }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeSetSourceEnabled(
+    _env: JNIEnv, _class: JClass, source_id: jlong, enabled: jboolean
+) -> jboolean {
+    if source_id <= 0 { return 0; }
+    let Ok(mut state) = engine().lock() else { return 0 };
+    if state.set_source_enabled(source_id as u64, enabled != 0) { 1 } else { 0 }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeSetOutputConfig(
+    _env: JNIEnv, _class: JClass, width: jint, height: jint, fps: jint, bitrate: jint
+) -> jboolean {
+    if width < 0 || height < 0 || fps <= 0 || bitrate <= 0 { return 0; }
+    let config = OutputConfig { width: width as u32, height: height as u32, fps: fps as u32,
+        video_bitrate: bitrate as u32, ..OutputConfig::default() };
+    let Ok(mut state) = engine().lock() else { return 0 };
+    if state.set_output(config) { 1 } else { 0 }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeSceneCount(
+    _env: JNIEnv, _class: JClass
+) -> jint {
+    let Ok(state) = engine().lock() else { return 0 };
+    state.scene_count().min(i32::MAX as usize) as jint
 }
