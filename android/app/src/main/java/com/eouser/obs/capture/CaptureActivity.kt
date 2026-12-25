@@ -471,7 +471,7 @@ class CaptureActivity : Activity() {
 
     private fun installSourceVisual(source: SceneSource) {
         if (!source.enabled) return
-        if (source.x >= 0f && source.y >= 0f) NativeBridge.nativeSetSourcePosition(source.nativeId, source.x, source.y)
+        if (source.x >= 0f && source.y >= 0f) NativeBridge.nativeSetSourceTransform(source.nativeId, source.x, source.y, source.width, source.height)
         when (source.type) {
             "text" -> {
                 val bitmap = createTextBitmap(source.value, source.width, source.height, source.fontUri)
@@ -697,7 +697,7 @@ class CaptureActivity : Activity() {
             source.height = height
             source.x = x / 100f
             source.y = y / 100f
-            NativeBridge.nativeSetSourcePosition(source.nativeId, source.x, source.y)
+            NativeBridge.nativeSetSourceTransform(source.nativeId, source.x, source.y, source.width, source.height)
             saveSceneState()
             installSourceVisual(source)
             Toast.makeText(this, "Dimensões da fonte atualizadas.", Toast.LENGTH_SHORT).show()
