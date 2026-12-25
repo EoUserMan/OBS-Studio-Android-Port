@@ -198,7 +198,7 @@ mod tests {
             data: (0..10_000).flat_map(|_| [0, 0, 0, 255]).collect(),
         };
         let composed = engine.compose_active_scene(&base);
-        let pixel = (4 * 100 + 4) * 4;
+        let pixel = (4 * 100 + 13) * 4;
         assert_eq!(&composed.data[pixel..pixel + 4], &[255, 0, 0, 255]);
         assert!(engine.set_source_enabled(source, false));
         let hidden = engine.compose_active_scene(&base);
