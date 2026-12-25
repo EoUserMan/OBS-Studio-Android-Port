@@ -16,6 +16,7 @@ internal object NativeBridge {
     external fun nativeSetOutputConfig(width: Int, height: Int, fps: Int, bitrate: Int): Boolean
     external fun nativeSceneCount(): Int
     external fun nativeSetActiveScene(sceneId: Long): Boolean
+    external fun nativeComposeFrame(rgba: ByteArray, width: Int, height: Int, timestampNs: Long): ByteArray?
     external fun nativeSetSourceVisual(sourceId: Long, rgba: ByteArray, width: Int, height: Int): Boolean
     external fun nativeSubmitFrame(
         rgba: ByteArray,
