@@ -15,7 +15,8 @@ object YouTubeMetadataClient {
         context: Context,
         title: String,
         description: String,
-        thumbnail: ByteArray
+        thumbnail: ByteArray,
+        streamKey: String
     ): JSONObject {
         require(thumbnail.isNotEmpty() && thumbnail.size <= 2_000_000) {
             "A miniatura precisa ter até 2 MB."
@@ -23,7 +24,8 @@ object YouTubeMetadataClient {
         val account = GoogleSignIn.getLastSignedInAccount(context)?.account
             ?: throw IllegalStateException("Conecte a conta do YouTube novamente em CONTAS.")
         val accessToken = GoogleAuthUtil.getToken(context, account, YOUTUBE_SCOPE)
-        val broadcast = findBroadcast(accessToken)
+        val streamId = findStreamId(accessToken, streamKey)
+        val broadcast = findBroadcast(accessToken, streamId)
         val broadcastId = broadcast.optString("id")
         if (broadcastId.isBlank()) throw IllegalStateException("O YouTube não retornou o ID da transmissão.")
 
@@ -47,16 +49,35 @@ object YouTubeMetadataClient {
             .put("thumbnail_uploaded", true)
     }
 
-    private fun findBroadcast(accessToken: String): JSONObject {
+    private fun findStreamId(accessToken: String, streamKey: String): String {
+        val url = "https://www.googleapis.com/youtube/v3/liveStreams?part=id,cdn,snippet,status&mine=true&maxResults=50"
+        val items = requestJson(url, "GET", accessToken).optJSONArray("items")
+        if (items != null) {
+            for (index in 0 until items.length()) {
+                val stream = items.getJSONObject(index)
+                if (stream.optJSONObject("cdn")?.optJSONObject("ingestionInfo")
+                        ?.optString("streamName") == streamKey) {
+                    return stream.optString("id").takeIf { it.isNotBlank() }
+                        ?: throw IllegalStateException("O YouTube não retornou o ID do fluxo.")
+                }
+            }
+        }
+        throw IllegalStateException("A chave RTMP informada não foi encontrada entre os fluxos do seu canal. Confira se ela pertence à conta YouTube conectada.")
+    }
+
+    private fun findBroadcast(accessToken: String, streamId: String): JSONObject {
         for (status in listOf("upcoming", "active")) {
             val url = "https://www.googleapis.com/youtube/v3/liveBroadcasts" +
-                "?part=id,snippet,status&mine=true&broadcastStatus=$status&maxResults=50"
-            val response = requestJson(url, "GET", accessToken)
-            val items = response.optJSONArray("items")
-            if (items != null && items.length() > 0) return items.getJSONObject(0)
+                "?part=id,snippet,contentDetails,status&mine=true&broadcastStatus=$status&maxResults=50"
+            val items = requestJson(url, "GET", accessToken).optJSONArray("items") ?: continue
+            for (index in 0 until items.length()) {
+                val broadcast = items.getJSONObject(index)
+                val boundStreamId = broadcast.optJSONObject("contentDetails")?.optString("boundStreamId")
+                if (boundStreamId == streamId) return broadcast
+            }
         }
         throw IllegalStateException(
-            "Nenhuma transmissão futura ou ativa foi encontrada. Crie o evento no YouTube Studio antes de iniciar pelo OBS Android."
+            "Não encontrei uma transmissão futura ou ativa vinculada a essa chave. Crie/vincule o evento no YouTube Studio antes de iniciar pelo OBS Android."
         )
     }
 
