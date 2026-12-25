@@ -62,7 +62,7 @@ class RtmpStreamingService : Service(), ConnectChecker {
         @Suppress("DEPRECATION")
         val data = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
         val url = intent.getStringExtra(EXTRA_URL).orEmpty()
-        if (data == null || resultCode != RESULT_OK || !url.startsWith("rtmp", true)) {
+        if (data == null || resultCode != android.app.Activity.RESULT_OK || !url.startsWith("rtmp", true)) {
             publish("error", "Permissão de captura ou endereço RTMP inválido.")
             stopSelf()
             return START_NOT_STICKY
