@@ -508,7 +508,7 @@ class CaptureActivity : Activity() {
         box.addView(space(1, dp(1)).apply { setBackgroundColor(panel3) }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(7); bottomMargin = dp(7) })
         box.addView(label("CONFIGURAÇÕES DE SAÍDA", 11, white, true), LinearLayout.LayoutParams(-1, dp(28)))
         addSettingButton(box, "Resolução", "resolution", arrayOf("Automática", "1280 × 720", "1920 × 1080"))
-        addSettingButton(box, "FPS", "fps", arrayOf("24", "30", "60"))
+        addSettingButton(box, "FPS", "fps", arrayOf("24", "30", "48", "60"))
         addSettingButton(box, "Taxa de bits", "bitrate", arrayOf("1500 kb/s", "2500 kb/s", "4000 kb/s", "6000 kb/s", "8000 kb/s"))
         addSettingButton(box, "Qualidade", "quality", arrayOf("Econômica", "Equilibrada", "Alta"))
         box.addView(label("Renderizador  •  OpenGL ES 3.0", 9, muted, false), LinearLayout.LayoutParams(-1, dp(24)))
