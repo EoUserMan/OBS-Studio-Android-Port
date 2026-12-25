@@ -21,6 +21,7 @@ import com.google.android.gms.common.api.ApiException
 class AccountsActivity : Activity() {
     companion object {
         private const val YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube"
+        private const val WEB_CLIENT_ID = "879481206611-2f4bdjsjhooivli4adj8t43kt540i3bt.apps.googleusercontent.com"
         private const val REQUEST_GOOGLE = 7101
         private const val REQUEST_YOUTUBE = 7102
         private const val PREFS = "obs_google_accounts"
@@ -86,6 +87,7 @@ class AccountsActivity : Activity() {
     private fun startGoogleLogin(forYouTube: Boolean) {
         val builder = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestEmail()
+            .requestIdToken(WEB_CLIENT_ID)
         if (forYouTube) {
             builder.requestScopes(com.google.android.gms.common.api.Scope(YOUTUBE_SCOPE))
         }
