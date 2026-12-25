@@ -1,0 +1,127 @@
+//! Native OBS Android application state. UI adapters must treat this engine as the
+//! source of truth for scenes, sources and output configuration.
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceType { Screen, Camera, Image, Video, Text, Browser, AudioInput, AudioOutput }
+
+impl SourceType {
+    pub fn parse(value: &str) -> Option<Self> {
+        Some(match value {
+            "screen" => Self::Screen, "camera" => Self::Camera, "image" => Self::Image,
+            "video" => Self::Video, "text" => Self::Text, "browser" => Self::Browser,
+            "audio_input" => Self::AudioInput, "audio_output" => Self::AudioOutput,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct NativeSource {
+    pub id: u64, pub name: String, pub kind: SourceType, pub enabled: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct NativeScene {
+    pub id: u64, pub name: String, pub sources: Vec<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutputConfig {
+    pub width: u32, pub height: u32, pub fps: u32, pub video_bitrate: u32,
+    pub audio_bitrate: u32,
+}
+
+impl Default for OutputConfig {
+    fn default() -> Self {
+        Self { width: 0, height: 0, fps: 30, video_bitrate: 2_500_000, audio_bitrate: 128_000 }
+    }
+}
+
+impl OutputConfig {
+    pub fn validate(self) -> bool {
+        (self.width == 0 && self.height == 0 || (self.width >= 320 && self.height >= 240 && self.width <= 3840 && self.height <= 2160))
+            && (15..=60).contains(&self.fps)
+            && (500_000..=20_000_000).contains(&self.video_bitrate)
+            && (64_000..=320_000).contains(&self.audio_bitrate)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct ObsEngine {
+    scenes: BTreeMap<u64, NativeScene>,
+    sources: BTreeMap<u64, NativeSource>,
+    next_scene: u64,
+    next_source: u64,
+    active_scene: Option<u64>,
+    output: OutputConfig,
+}
+
+impl ObsEngine {
+    pub fn new() -> Self {
+        let mut engine = Self::default();
+        let _ = engine.create_scene("Cena principal");
+        engine
+    }
+    pub fn create_scene(&mut self, name: &str) -> Result<u64, &'static str> {
+        let name = name.trim();
+        if name.is_empty() { return Err("O nome da cena não pode ficar vazio"); }
+        self.next_scene += 1;
+        let id = self.next_scene;
+        self.scenes.insert(id, NativeScene { id, name: name.to_owned(), sources: Vec::new() });
+        if self.active_scene.is_none() { self.active_scene = Some(id); }
+        Ok(id)
+    }
+    pub fn add_source(&mut self, scene_id: u64, name: &str, kind: SourceType) -> Result<u64, &'static str> {
+        if !self.scenes.contains_key(&scene_id) { return Err("Cena não encontrada"); }
+        let name = name.trim();
+        if name.is_empty() { return Err("O nome da fonte não pode ficar vazio"); }
+        self.next_source += 1;
+        let id = self.next_source;
+        self.sources.insert(id, NativeSource { id, name: name.to_owned(), kind, enabled: true });
+        self.scenes.get_mut(&scene_id).expect("scene checked").sources.push(id);
+        Ok(id)
+    }
+    pub fn remove_source(&mut self, scene_id: u64, source_id: u64) -> bool {
+        let Some(scene) = self.scenes.get_mut(&scene_id) else { return false };
+        let before = scene.sources.len();
+        scene.sources.retain(|id| *id != source_id);
+        let removed = scene.sources.len() != before;
+        if removed { self.sources.remove(&source_id); }
+        removed
+    }
+    pub fn set_source_enabled(&mut self, source_id: u64, enabled: bool) -> bool {
+        if let Some(source) = self.sources.get_mut(&source_id) { source.enabled = enabled; true } else { false }
+    }
+    pub fn set_active_scene(&mut self, scene_id: u64) -> bool {
+        if self.scenes.contains_key(&scene_id) { self.active_scene = Some(scene_id); true } else { false }
+    }
+    pub fn scene_count(&self) -> usize { self.scenes.len() }
+    pub fn source_count(&self, scene_id: u64) -> usize {
+        self.scenes.get(&scene_id).map_or(0, |s| s.sources.len())
+    }
+    pub fn set_output(&mut self, config: OutputConfig) -> bool {
+        if !config.validate() { return false; }
+        self.output = config; true
+    }
+    pub fn output(&self) -> OutputConfig { self.output }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn scene_and_source_lifecycle_is_native() {
+        let mut engine = ObsEngine::new();
+        let scene = engine.create_scene("Gameplay").unwrap();
+        let source = engine.add_source(scene, "Tela", SourceType::Screen).unwrap();
+        assert_eq!(engine.source_count(scene), 1);
+        assert!(engine.set_source_enabled(source, false));
+        assert!(engine.remove_source(scene, source));
+        assert_eq!(engine.source_count(scene), 0);
+    }
+    #[test] fn output_config_rejects_unsafe_ranges() {
+        let mut engine = ObsEngine::new();
+        assert!(!engine.set_output(OutputConfig { fps: 120, ..OutputConfig::default() }));
+        assert!(engine.set_output(OutputConfig { width: 1920, height: 1080, ..OutputConfig::default() }));
+    }
+}
