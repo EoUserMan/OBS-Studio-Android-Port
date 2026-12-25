@@ -27,12 +27,12 @@ class AccountsActivity : Activity() {
         private const val PREFS = "obs_google_accounts"
     }
 
-    private val bg = Color.rgb(12, 14, 19)
-    private val panel = Color.rgb(22, 25, 33)
-    private val panel2 = Color.rgb(30, 34, 44)
+    private val bg = Color.rgb(9, 12, 18)
+    private val panel = Color.rgb(17, 23, 34)
+    private val panel2 = Color.rgb(25, 33, 48)
     private val white = Color.rgb(241, 244, 250)
     private val muted = Color.rgb(147, 157, 176)
-    private val accent = Color.rgb(83, 139, 255)
+    private val accent = Color.rgb(91, 142, 255)
     private lateinit var googleStatus: TextView
     private lateinit var youtubeStatus: TextView
 
@@ -43,42 +43,42 @@ class AccountsActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(16))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
             setBackgroundColor(bg)
         }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val heading = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        heading.addView(txt("Contas e destinos", 23, white, true))
+        heading.addView(txt("Contas e destinos", 20, white, true))
         heading.addView(txt("AUTENTICAÇÃO E SAÍDA DE TRANSMISSÃO", 9, muted, true))
         header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(btn("VOLTAR", panel2, white) { finish() })
-        root.addView(header, LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(12) })
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(5) })
 
         root.addView(section("CONTAS GOOGLE"))
-        val googleCard = card("Conta Google", "Login Google independente", "Autentica a conta e identifica o usuário. Não concede acesso ao canal do YouTube.", "ENTRAR COM GOOGLE") { startGoogleLogin(false) }
+        val accountsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val googleCard = card("Conta Google", "Login independente", "Identifica a conta no aplicativo. Não autoriza o canal do YouTube.", "ENTRAR COM GOOGLE") { startGoogleLogin(false) }
         googleStatus = txt("", 10, muted, false)
         googleCard.addView(googleStatus)
-        root.addView(googleCard)
+        accountsRow.addView(googleCard, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
 
-        val youtubeCard = card("YouTube", "Autorizar o canal para o OBS Android", "Solicita consentimento separado para gerenciar recursos do YouTube e transmissões ao vivo.", "CONECTAR COM YOUTUBE") { startGoogleLogin(true) }
+        val youtubeCard = card("YouTube", "Acesso ao canal", "Consentimento OAuth separado para recursos do YouTube.", "CONECTAR YOUTUBE") { startGoogleLogin(true) }
         youtubeStatus = txt("", 10, muted, false)
         youtubeCard.addView(youtubeStatus)
-        root.addView(youtubeCard)
+        accountsRow.addView(youtubeCard, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
+        root.addView(accountsRow)
 
-        root.addView(section("DESTINOS DISPONÍVEIS").apply { setPadding(0, dp(16), 0, dp(8)) })
-        root.addView(card("RTMP / RTMPS personalizado", "Servidor de transmissão próprio", "Configure um endereço RTMP e uma chave de transmissão quando o encoder estiver integrado.", "CONFIGURAR RTMP") {
-            AlertDialog.Builder(this).setTitle("RTMP ainda não disponível")
-                .setMessage("A tela de destino está planejada, mas o pipeline de transmissão/encoder ainda não foi integrado. Nenhuma transmissão será iniciada nesta versão.")
-                .setPositiveButton("ENTENDI", null).show()
-        })
-        root.addView(card("Twitch", "Planejado para uma atualização futura", "A integração com Twitch será adicionada depois.", "INDISPONÍVEL") { }.apply {
+        root.addView(section("DESTINOS DE TRANSMISSÃO").apply { setPadding(0, dp(10), 0, dp(6)) })
+        val destinationsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val rtmpCard = card("RTMP / RTMPS", "Servidor personalizado", "Inicie a transmissão pelo botão TRANSMITIR no estúdio principal.", "VOLTAR AO ESTÚDIO") { finish() }
+        destinationsRow.addView(rtmpCard, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
+        val twitchCard = card("Twitch", "Próxima etapa", "A integração com Twitch ainda está em desenvolvimento.", "EM BREVE") { }.apply {
             getChildAt(childCount - 1).isEnabled = false
-        })
-        root.addView(txt("Kick e Facebook Live não fazem parte dos destinos do OBS Android.", 10, muted, false).apply {
-            setPadding(0, dp(8), 0, 0)
-        })
+        }
+        destinationsRow.addView(twitchCard, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
+        root.addView(destinationsRow)
+        root.addView(txt("Kick e Facebook Live não fazem parte dos destinos deste projeto.", 9, muted, false).apply { setPadding(0, dp(5), 0, 0) })
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(txt("A autenticação Google é real. A transmissão ainda depende do encoder e do envio RTMP.", 10, muted, false))
+        root.addView(txt("O login Google e a autorização do YouTube são etapas separadas. O código OAuth ainda precisa ser trocado por tokens em um backend seguro.", 9, muted, false))
 
         setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
         refreshStatuses()
@@ -164,13 +164,13 @@ class AccountsActivity : Activity() {
     private fun card(name: String, subtitle: String, detail: String, action: String, callback: () -> Unit): LinearLayout {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(13), dp(10), dp(13), dp(10))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
             background = rounded(panel, 13)
         }
-        box.addView(txt(name, 15, white, true))
+        box.addView(txt(name, 14, white, true))
         box.addView(txt(subtitle, 10, white, true))
         box.addView(txt(detail, 9, muted, false).apply { setPadding(0, dp(4), 0, dp(7)) })
-        box.addView(btn(action, panel2, white, callback), LinearLayout.LayoutParams(-1, dp(36)))
+        box.addView(btn(action, panel2, white, callback), LinearLayout.LayoutParams(-1, dp(32)))
         box.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
         return box
     }
