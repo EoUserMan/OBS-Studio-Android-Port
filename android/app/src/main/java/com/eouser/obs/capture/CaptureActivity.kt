@@ -7,6 +7,10 @@ import android.os.Build
 import android.widget.Toast
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -20,6 +24,8 @@ import android.app.Dialog
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.opengl.GLSurfaceView
 import android.widget.ScrollView
 import org.json.JSONArray
@@ -41,6 +47,7 @@ class CaptureActivity : Activity() {
     private lateinit var mixerDeviceState: TextView
     private lateinit var mixerMicState: TextView
     private val sceneSources = mutableMapOf<Int, MutableList<SceneSource>>()
+    private val webSourceViews = mutableMapOf<Long, WebView>()
     private val sceneNativeIds = mutableListOf(1L)
     private val settingsPrefs by lazy { getSharedPreferences("obs_encoder_settings", MODE_PRIVATE) }
     private data class SceneSource(val name: String, val type: String, val value: String, val nativeId: Long, var enabled: Boolean = true)
@@ -131,8 +138,9 @@ class CaptureActivity : Activity() {
                     if (sourceId > 0L) {
                         val enabled = source.optBoolean("enabled", true)
                         if (!enabled) NativeBridge.nativeSetSourceEnabled(sourceId, false)
-                        sceneSources.getOrPut(sceneNames.lastIndex) { mutableListOf() }
-                            .add(SceneSource(sourceName, type, value, sourceId, enabled))
+                        val restored = SceneSource(sourceName, type, value, sourceId, enabled)
+                        sceneSources.getOrPut(sceneNames.lastIndex) { mutableListOf() }.add(restored)
+                        installSourceVisual(restored)
                     }
                 }
             }
@@ -420,10 +428,109 @@ class CaptureActivity : Activity() {
         val nativeKind = when (source.type) { "image" -> "image"; "web" -> "browser"; "text" -> "text"; "camera" -> "camera"; "audio" -> "audio_input"; else -> "screen" }
         val nativeId = runCatching { NativeBridge.nativeAddSource(sceneNativeIds[selectedScene], source.name, nativeKind) }.getOrDefault(0L)
         if (nativeId <= 0L) { Toast.makeText(this, "O motor Rust rejeitou esta fonte.", Toast.LENGTH_LONG).show(); return }
-        sceneSources.getOrPut(selectedScene) { mutableListOf() }.add(source.copy(nativeId = nativeId))
+        val stored = source.copy(nativeId = nativeId)
+        sceneSources.getOrPut(selectedScene) { mutableListOf() }.add(stored)
+        installSourceVisual(stored)
         saveSceneState()
         refreshSourceRows()
         Toast.makeText(this, "Fonte adicionada à cena " + sceneNames[selectedScene], Toast.LENGTH_SHORT).show()
+    }
+
+    private fun installSourceVisual(source: SceneSource) {
+        if (!source.enabled) return
+        when (source.type) {
+            "text" -> {
+                val bitmap = createTextBitmap(source.value)
+                uploadBitmap(source.nativeId, bitmap)
+                bitmap.recycle()
+            }
+            "image" -> {
+                try {
+                    val decoded = contentResolver.openInputStream(android.net.Uri.parse(source.value))?.use {
+                        BitmapFactory.decodeStream(it)
+                    } ?: return
+                    val scale = minOf(1f, 1280f / decoded.width, 720f / decoded.height)
+                    val bitmap = if (scale < 1f) Bitmap.createScaledBitmap(decoded,
+                        (decoded.width * scale).toInt().coerceAtLeast(1),
+                        (decoded.height * scale).toInt().coerceAtLeast(1), true) else decoded
+                    uploadBitmap(source.nativeId, bitmap)
+                    if (bitmap !== decoded) bitmap.recycle()
+                    decoded.recycle()
+                } catch (error: Exception) {
+                    Toast.makeText(this, "Não foi possível carregar a imagem.", Toast.LENGTH_LONG).show()
+                }
+            }
+            "web" -> loadWebSource(source)
+        }
+    }
+
+    private fun createTextBitmap(value: String): Bitmap {
+        val bitmap = Bitmap.createBitmap(1280, 360, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 62f
+            setShadowLayer(5f, 2f, 3f, Color.BLACK)
+        }
+        val maxWidth = 1200f
+        val lines = mutableListOf<String>()
+        value.lines().forEach { paragraph ->
+            var line = ""
+            paragraph.split(Regex("\\s+")).forEach { word ->
+                val candidate = if (line.isEmpty()) word else "$line $word"
+                if (paint.measureText(candidate) > maxWidth && line.isNotEmpty()) {
+                    lines.add(line)
+                    line = word
+                } else line = candidate
+            }
+            if (line.isNotEmpty()) lines.add(line)
+        }
+        lines.take(5).forEachIndexed { index, line -> canvas.drawText(line, 30f, 82f + index * 68f, paint) }
+        return bitmap
+    }
+
+    private fun loadWebSource(source: SceneSource) {
+        if (android.net.Uri.parse(source.value).scheme != "https") return
+        val web = WebView(this).apply {
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.loadsImagesAutomatically = true
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    view.postDelayed({
+                        val bitmap = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
+                        view.measure(View.MeasureSpec.makeMeasureSpec(960, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(540, View.MeasureSpec.EXACTLY))
+                        view.layout(0, 0, 960, 540)
+                        view.draw(Canvas(bitmap))
+                        uploadBitmap(source.nativeId, bitmap)
+                        bitmap.recycle()
+                    }, 900)
+                }
+            }
+        }
+        webSourceViews[source.nativeId] = web
+        web.loadUrl(source.value)
+    }
+
+    private fun uploadBitmap(sourceId: Long, bitmap: Bitmap) {
+        if (bitmap.isRecycled || sourceId <= 0L) return
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        val rgba = ByteArray(width * height * 4)
+        var offset = 0
+        pixels.forEach { pixel ->
+            rgba[offset++] = (pixel shr 16).toByte()
+            rgba[offset++] = (pixel shr 8).toByte()
+            rgba[offset++] = pixel.toByte()
+            rgba[offset++] = (pixel ushr 24).toByte()
+        }
+        if (!NativeBridge.nativeSetSourceVisual(sourceId, rgba, width, height)) {
+            Toast.makeText(this, "O motor Rust não aceitou o conteúdo da fonte.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun refreshSourceRows() {
