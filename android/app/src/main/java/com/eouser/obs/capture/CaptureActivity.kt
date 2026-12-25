@@ -71,6 +71,7 @@ class CaptureActivity : Activity() {
     private val sceneNames = mutableListOf("Cena principal")
     private var selectedScene = 0
     private val sceneRows = mutableListOf<TextView>()
+    private var selectedSourceId: Long = 0L
 
     private val recordingReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -572,37 +573,56 @@ class CaptureActivity : Activity() {
         sourceList.removeAllViews()
         val items = sceneSources[selectedScene].orEmpty()
         if (items.isEmpty()) {
-            sourceList.addView(label("Nenhuma fonte nesta cena", 9, muted, false).apply { setPadding(dp(4), dp(8), dp(4), dp(8)) })
+            selectedSourceId = 0L
+            sourceList.addView(label("Nenhuma fonte nesta cena", 9, muted, false).apply {
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+            })
             return
         }
+        if (items.none { it.nativeId == selectedSourceId }) selectedSourceId = items.last().nativeId
         items.forEachIndexed { index, item ->
+            val selected = item.nativeId == selectedSourceId
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(5), dp(3), dp(3), dp(3))
-                background = rounded(panel2, 8)
+                background = rounded(if (selected) accentDark else panel2, 8)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    selectedSourceId = item.nativeId
+                    refreshSourceRows()
+                    editSourceTransform(item)
+                }
+                setOnLongClickListener {
+                    selectedSourceId = item.nativeId
+                    refreshSourceRows()
+                    editSourceTransform(item)
+                    true
+                }
             }
             val icon = when (item.type) { "text" -> "T"; "image" -> "▧"; "web" -> "◎"; else -> "▣" }
-            row.addView(label(icon + "  " + item.name, 8, if (item.enabled) white else muted, true),
-                LinearLayout.LayoutParams(0, dp(27), 1f))
-            row.setOnLongClickListener { editSourceTransform(item); true }
-            row.addView(actionButton(if (item.enabled) "◉" else "○", panel3, if (item.enabled) accent else muted) {
+            row.addView(label(icon + "  " + item.name, 9, if (item.enabled) white else muted, true),
+                LinearLayout.LayoutParams(0, dp(30), 1f))
+            row.addView(actionButton(if (item.enabled) "VIS" else "OFF", panel3,
+                if (item.enabled) green else muted) {
                 val updated = !item.enabled
                 if (NativeBridge.nativeSetSourceEnabled(item.nativeId, updated)) {
                     item.enabled = updated
                     saveSceneState()
                     refreshSourceRows()
                 } else Toast.makeText(this, "Não foi possível alterar a visibilidade.", Toast.LENGTH_SHORT).show()
-            }, LinearLayout.LayoutParams(dp(26), dp(25)))
-            row.addView(actionButton("×", panel3, muted) {
+            }, LinearLayout.LayoutParams(dp(38), dp(27)))
+            row.addView(actionButton("DEL", panel3, muted) {
                 val current = sceneSources[selectedScene]?.getOrNull(index) ?: return@actionButton
                 if (NativeBridge.nativeRemoveSource(sceneNativeIds[selectedScene], current.nativeId)) {
                     sceneSources[selectedScene]?.removeAt(index)
+                    if (selectedSourceId == current.nativeId) selectedSourceId = 0L
                     saveSceneState()
                     refreshSourceRows()
                 } else Toast.makeText(this, "Não foi possível remover a fonte.", Toast.LENGTH_SHORT).show()
-            }, LinearLayout.LayoutParams(dp(25), dp(25)).apply { leftMargin = dp(3) })
-            sourceList.addView(row, LinearLayout.LayoutParams(-1, dp(32)).apply { bottomMargin = dp(3) })
+            }, LinearLayout.LayoutParams(dp(38), dp(27)).apply { leftMargin = dp(3) })
+            sourceList.addView(row, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(4) })
         }
     }
 
