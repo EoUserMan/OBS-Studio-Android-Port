@@ -41,18 +41,18 @@ object YouTubeMetadataClient {
         conn.setRequestProperty("Accept", "application/json")
         conn.outputStream.buffered().use { out ->
             fun textPart(name: String, value: String) {
-                out.write("--$boundary\\r\\n".toByteArray())
-                out.write("Content-Disposition: form-data; name=\\"$name\\"\\r\\n\\r\\n".toByteArray())
+                out.write("--$boundary\r\n".toByteArray())
+                out.write("Content-Disposition: form-data; name=\"$name\"\r\n\r\n".toByteArray())
                 out.write(value.toByteArray(Charsets.UTF_8))
-                out.write("\\r\\n".toByteArray())
+                out.write("\r\n".toByteArray())
             }
             textPart("title", title)
             textPart("description", description)
-            out.write("--$boundary\\r\\n".toByteArray())
-            out.write("Content-Disposition: form-data; name=\\"thumbnail\\"; filename=\\"obs-thumbnail.jpg\\"\\r\\n".toByteArray())
-            out.write("Content-Type: image/jpeg\\r\\n\\r\\n".toByteArray())
+            out.write("--$boundary\r\n".toByteArray())
+            out.write("Content-Disposition: form-data; name=\"thumbnail\"; filename=\"obs-thumbnail.jpg\"\r\n".toByteArray())
+            out.write("Content-Type: image/jpeg\r\n\r\n".toByteArray())
             out.write(thumbnail)
-            out.write("\\r\\n--$boundary--\\r\\n".toByteArray())
+            out.write("\r\n--$boundary--\r\n".toByteArray())
         }
         return try { response(conn) } finally { conn.disconnect() }
     }
