@@ -19,6 +19,7 @@ internal object NativeBridge {
     external fun nativeComposeFrame(rgba: ByteArray, width: Int, height: Int, timestampNs: Long): ByteArray?
     external fun nativeSetSourceVisual(sourceId: Long, rgba: ByteArray, width: Int, height: Int): Boolean
     external fun nativeSetSourcePosition(sourceId: Long, x: Float, y: Float): Boolean
+    external fun nativeSetSourceTransform(sourceId: Long, x: Float, y: Float, width: Int, height: Int): Boolean
     external fun nativeSubmitFrame(
         rgba: ByteArray,
         width: Int,
