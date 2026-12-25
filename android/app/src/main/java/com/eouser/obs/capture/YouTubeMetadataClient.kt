@@ -1,59 +1,123 @@
 package com.eouser.obs.capture
-import com.eouser.obs.BuildConfig
+
+import android.content.Context
+import com.google.android.gms.auth.GoogleAuthUtil
+import com.google.android.gms.auth.api.signin.GoogleSignIn
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+
 object YouTubeMetadataClient {
-    private val baseUrl: String get() = BuildConfig.YOUTUBE_BACKEND_URL.trimEnd('/')
-    private fun connection(path: String, method: String): HttpURLConnection {
-        require(baseUrl.startsWith("https://") && !baseUrl.contains("YOUR-")) { "O backend do YouTube ainda não foi configurado." }
-        return (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
+    private const val YOUTUBE_SCOPE = "oauth2:https://www.googleapis.com/auth/youtube"
+
+    fun updateMetadata(
+        context: Context,
+        title: String,
+        description: String,
+        thumbnail: ByteArray
+    ): JSONObject {
+        require(thumbnail.isNotEmpty() && thumbnail.size <= 2_000_000) {
+            "A miniatura precisa ter até 2 MB."
+        }
+        val account = GoogleSignIn.getLastSignedInAccount(context)?.account
+            ?: throw IllegalStateException("Conecte a conta do YouTube novamente em CONTAS.")
+        val accessToken = GoogleAuthUtil.getToken(context, account, YOUTUBE_SCOPE)
+        val broadcast = findBroadcast(accessToken)
+        val broadcastId = broadcast.optString("id")
+        if (broadcastId.isBlank()) throw IllegalStateException("O YouTube não retornou o ID da transmissão.")
+
+        val snippet = broadcast.optJSONObject("snippet")
+            ?: throw IllegalStateException("A transmissão não possui dados editáveis.")
+        snippet.put("title", title)
+        snippet.put("description", description)
+        val update = JSONObject().put("id", broadcastId).put("snippet", snippet)
+        requestJson(
+            "https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet",
+            "PUT", accessToken, update.toString()
+        )
+
+        val uploadUrl = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set" +
+            "?videoId=" + URLEncoder.encode(broadcastId, "UTF-8") + "&uploadType=media"
+        requestBytes(uploadUrl, accessToken, thumbnail)
+        return JSONObject()
+            .put("ok", true)
+            .put("broadcast_id", broadcastId)
+            .put("title", title)
+            .put("thumbnail_uploaded", true)
+    }
+
+    private fun findBroadcast(accessToken: String): JSONObject {
+        for (status in listOf("upcoming", "active")) {
+            val url = "https://www.googleapis.com/youtube/v3/liveBroadcasts" +
+                "?part=id,snippet,status&mine=true&broadcastStatus=$status&maxResults=50"
+            val response = requestJson(url, "GET", accessToken)
+            val items = response.optJSONArray("items")
+            if (items != null && items.length() > 0) return items.getJSONObject(0)
+        }
+        throw IllegalStateException(
+            "Nenhuma transmissão futura ou ativa foi encontrada. Crie o evento no YouTube Studio antes de iniciar pelo OBS Android."
+        )
+    }
+
+    private fun requestJson(
+        address: String,
+        method: String,
+        accessToken: String,
+        body: String? = null
+    ): JSONObject {
+        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 15000
             readTimeout = 30000
-            doInput = true
+            setRequestProperty("Authorization", "Bearer $accessToken")
+            setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+        }
+        return try {
+            if (body != null) connection.outputStream.use {
+                it.write(body.toByteArray(Charsets.UTF_8))
+            }
+            readResponse(connection)
+        } finally {
+            connection.disconnect()
         }
     }
-    private fun response(connection: HttpURLConnection): JSONObject {
+
+    private fun requestBytes(address: String, accessToken: String, bytes: ByteArray): JSONObject {
+        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15000
+            readTimeout = 45000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $accessToken")
+            setRequestProperty("Content-Type", "image/jpeg")
+            setRequestProperty("Accept", "application/json")
+        }
+        return try {
+            connection.outputStream.use { it.write(bytes) }
+            readResponse(connection)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun readResponse(connection: HttpURLConnection): JSONObject {
         val code = connection.responseCode
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
         val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
         if (code !in 200..299) {
-            val message = runCatching { JSONObject(body).optString("error") }.getOrNull()
-            throw IllegalStateException(message?.takeIf { it.isNotBlank() } ?: "Backend respondeu HTTP $code.")
+            val message = runCatching {
+                JSONObject(body).optJSONObject("error")?.optString("message")
+                    ?: JSONObject(body).optString("error")
+            }.getOrNull()
+            throw IllegalStateException(
+                message?.takeIf { it.isNotBlank() } ?: "YouTube respondeu HTTP $code."
+            )
         }
-        return JSONObject(body)
-    }
-    fun exchangeCode(code: String): JSONObject {
-        val conn = connection("/oauth/exchange", "POST")
-        conn.doOutput = true
-        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        conn.outputStream.use { it.write(JSONObject().put("code", code).toString().toByteArray(Charsets.UTF_8)) }
-        return try { response(conn) } finally { conn.disconnect() }
-    }
-    fun updateMetadata(sessionToken: String, title: String, description: String, thumbnail: ByteArray): JSONObject {
-        require(thumbnail.isNotEmpty() && thumbnail.size <= 2_000_000) { "A miniatura precisa ter até 2 MB." }
-        val boundary = "OBSAndroid-${System.currentTimeMillis()}"
-        val conn = connection("/youtube/metadata", "POST")
-        conn.doOutput = true
-        conn.setRequestProperty("Authorization", "Bearer $sessionToken")
-        conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-        conn.setRequestProperty("Accept", "application/json")
-        conn.outputStream.buffered().use { out ->
-            fun textPart(name: String, value: String) {
-                out.write("--$boundary\r\n".toByteArray())
-                out.write("Content-Disposition: form-data; name=\"$name\"\r\n\r\n".toByteArray())
-                out.write(value.toByteArray(Charsets.UTF_8))
-                out.write("\r\n".toByteArray())
-            }
-            textPart("title", title)
-            textPart("description", description)
-            out.write("--$boundary\r\n".toByteArray())
-            out.write("Content-Disposition: form-data; name=\"thumbnail\"; filename=\"obs-thumbnail.jpg\"\r\n".toByteArray())
-            out.write("Content-Type: image/jpeg\r\n\r\n".toByteArray())
-            out.write(thumbnail)
-            out.write("\r\n--$boundary--\r\n".toByteArray())
-        }
-        return try { response(conn) } finally { conn.disconnect() }
+        return if (body.isBlank()) JSONObject().put("ok", true) else JSONObject(body)
     }
 }
