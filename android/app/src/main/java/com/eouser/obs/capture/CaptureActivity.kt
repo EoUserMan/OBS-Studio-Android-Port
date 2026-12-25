@@ -22,6 +22,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.opengl.GLSurfaceView
 import android.widget.ScrollView
+import org.json.JSONArray
+import org.json.JSONObject
 
 class CaptureActivity : Activity() {
     private val requestCapture = 4102
@@ -98,7 +100,81 @@ class CaptureActivity : Activity() {
         window.navigationBarColor = bg
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        restoreSceneState()
         buildDashboard()
+    }
+
+    private fun restoreSceneState() {
+        val saved = settingsPrefs.getString("scene_state", null) ?: return
+        try {
+            val root = JSONObject(saved)
+            val savedScenes = root.optJSONArray("scenes") ?: return
+            if (savedScenes.length() == 0) return
+            sceneNames.clear()
+            sceneNativeIds.clear()
+            sceneSources.clear()
+            for (sceneIndex in 0 until savedScenes.length()) {
+                val scene = savedScenes.optJSONObject(sceneIndex) ?: continue
+                val name = scene.optString("name", "Cena " + (sceneIndex + 1)).take(32)
+                val nativeId = if (sceneIndex == 0) 1L else NativeBridge.nativeCreateScene(name)
+                if (nativeId <= 0L) continue
+                sceneNames.add(name)
+                sceneNativeIds.add(nativeId)
+                val sources = scene.optJSONArray("sources") ?: JSONArray()
+                for (sourceIndex in 0 until sources.length()) {
+                    val source = sources.optJSONObject(sourceIndex) ?: continue
+                    val sourceName = source.optString("name", "Fonte").take(48)
+                    val type = source.optString("type", "screen")
+                    val value = source.optString("value", "")
+                    val kind = when (type) { "image" -> "image"; "web" -> "browser"; "text" -> "text"; "camera" -> "camera"; "audio" -> "audio_input"; else -> "screen" }
+                    val sourceId = NativeBridge.nativeAddSource(nativeId, sourceName, kind)
+                    if (sourceId > 0L) {
+                        val enabled = source.optBoolean("enabled", true)
+                        if (!enabled) NativeBridge.nativeSetSourceEnabled(sourceId, false)
+                        sceneSources.getOrPut(sceneNames.lastIndex) { mutableListOf() }
+                            .add(SceneSource(sourceName, type, value, sourceId, enabled))
+                    }
+                }
+            }
+            if (sceneNames.isEmpty()) {
+                sceneNames.add("Cena principal")
+                sceneNativeIds.add(1L)
+            }
+            selectedScene = root.optInt("selected", 0).coerceIn(0, sceneNames.lastIndex)
+            NativeBridge.nativeSetActiveScene(sceneNativeIds[selectedScene])
+        } catch (_: Exception) {
+            sceneNames.clear()
+            sceneNames.add("Cena principal")
+            sceneNativeIds.clear()
+            sceneNativeIds.add(1L)
+            sceneSources.clear()
+            selectedScene = 0
+        }
+    }
+
+    private fun saveSceneState() {
+        try {
+            val root = JSONObject()
+            val scenes = JSONArray()
+            sceneNames.forEachIndexed { index, name ->
+                val scene = JSONObject().put("name", name)
+                val sources = JSONArray()
+                sceneSources[index].orEmpty().forEach { source ->
+                    sources.put(JSONObject()
+                        .put("name", source.name)
+                        .put("type", source.type)
+                        .put("value", source.value)
+                        .put("enabled", source.enabled))
+                }
+                scene.put("sources", sources)
+                scenes.put(scene)
+            }
+            root.put("scenes", scenes)
+            root.put("selected", selectedScene)
+            settingsPrefs.edit().putString("scene_state", root.toString()).apply()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Não foi possível salvar as cenas.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun buildDashboard() {
@@ -295,6 +371,7 @@ class CaptureActivity : Activity() {
             else -> selectedScene
         }
         NativeBridge.nativeSetActiveScene(sceneNativeIds[selectedScene])
+        saveSceneState()
         rebuildSceneRows()
     }
 
@@ -311,6 +388,7 @@ class CaptureActivity : Activity() {
                 sceneNativeIds.add(nativeId)
                 selectedScene = sceneNames.lastIndex
                 NativeBridge.nativeSetActiveScene(nativeId)
+                saveSceneState()
                 rebuildSceneRows()
             }.show()
     }
@@ -332,6 +410,7 @@ class CaptureActivity : Activity() {
         val nativeId = runCatching { NativeBridge.nativeAddSource(sceneNativeIds[selectedScene], source.name, nativeKind) }.getOrDefault(0L)
         if (nativeId <= 0L) { Toast.makeText(this, "O motor Rust rejeitou esta fonte.", Toast.LENGTH_LONG).show(); return }
         sceneSources.getOrPut(selectedScene) { mutableListOf() }.add(source.copy(nativeId = nativeId))
+        saveSceneState()
         refreshSourceRows()
         Toast.makeText(this, "Fonte adicionada à cena " + sceneNames[selectedScene], Toast.LENGTH_SHORT).show()
     }
@@ -358,6 +437,7 @@ class CaptureActivity : Activity() {
                 val updated = !item.enabled
                 if (NativeBridge.nativeSetSourceEnabled(item.nativeId, updated)) {
                     item.enabled = updated
+                    saveSceneState()
                     refreshSourceRows()
                 } else Toast.makeText(this, "Não foi possível alterar a visibilidade.", Toast.LENGTH_SHORT).show()
             }, LinearLayout.LayoutParams(dp(26), dp(25)))
@@ -365,6 +445,7 @@ class CaptureActivity : Activity() {
                 val current = sceneSources[selectedScene]?.getOrNull(index) ?: return@actionButton
                 if (NativeBridge.nativeRemoveSource(sceneNativeIds[selectedScene], current.nativeId)) {
                     sceneSources[selectedScene]?.removeAt(index)
+                    saveSceneState()
                     refreshSourceRows()
                 } else Toast.makeText(this, "Não foi possível remover a fonte.", Toast.LENGTH_SHORT).show()
             }, LinearLayout.LayoutParams(dp(25), dp(25)).apply { leftMargin = dp(3) })
