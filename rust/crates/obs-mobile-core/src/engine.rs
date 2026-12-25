@@ -187,13 +187,14 @@ mod tests {
             height: NonZeroU32::new(100).unwrap(),
             format: PixelFormat::Rgba8888,
             timestamp_ns: 1,
-            data: vec![0, 0, 0, 255; 10000],
+            data: (0..10_000).flat_map(|_| [0, 0, 0, 255]).collect(),
         };
         let composed = engine.compose_active_scene(&base);
-        assert_eq!(&composed.data[0..4], &[255, 0, 0, 255]);
+        let pixel = (4 * 100 + 4) * 4;
+        assert_eq!(&composed.data[pixel..pixel + 4], &[255, 0, 0, 255]);
         assert!(engine.set_source_enabled(source, false));
         let hidden = engine.compose_active_scene(&base);
-        assert_eq!(&hidden.data[0..4], &[0, 0, 0, 255]);
+        assert_eq!(&hidden.data[pixel..pixel + 4], &[0, 0, 0, 255]);
     }
 
     #[test] fn output_config_rejects_unsafe_ranges() {
