@@ -39,8 +39,9 @@ class CaptureActivity : Activity() {
     private lateinit var mixerDeviceState: TextView
     private lateinit var mixerMicState: TextView
     private val sceneSources = mutableMapOf<Int, MutableList<SceneSource>>()
+    private val sceneNativeIds = mutableListOf(1L)
     private val settingsPrefs by lazy { getSharedPreferences("obs_encoder_settings", MODE_PRIVATE) }
-    private data class SceneSource(val name: String, val type: String, val value: String)
+    private data class SceneSource(val name: String, val type: String, val value: String, val nativeId: Long)
     private var captureActive = false
     private var recordingActive = false
     private var recordingPending = false
@@ -251,6 +252,7 @@ class CaptureActivity : Activity() {
     private fun selectScene(index: Int) {
         if (index !in sceneNames.indices) return
         selectedScene = index
+        runCatching { NativeBridge.nativeSetActiveScene(sceneNativeIds[index]) }
         updateSceneRows()
         refreshSourceRows()
     }
@@ -277,8 +279,13 @@ class CaptureActivity : Activity() {
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Criar") { _, _ ->
                 val name = field.text.toString().trim().ifBlank { "Cena " + (sceneNames.size + 1) }
-                sceneNames.add(name.take(32))
+                val cleanName = name.take(32)
+                val nativeId = runCatching { NativeBridge.nativeCreateScene(cleanName) }.getOrDefault(0L)
+                if (nativeId <= 0L) { Toast.makeText(this, "O motor Rust não conseguiu criar a cena.", Toast.LENGTH_LONG).show(); return@setPositiveButton }
+                sceneNames.add(cleanName)
+                sceneNativeIds.add(nativeId)
                 selectedScene = sceneNames.lastIndex
+                NativeBridge.nativeSetActiveScene(nativeId)
                 rebuildSceneRows()
             }.show()
     }
@@ -287,7 +294,7 @@ class CaptureActivity : Activity() {
         val types = arrayOf("Captura de tela", "Texto", "Imagem", "Página da web")
         AlertDialog.Builder(this).setTitle("Adicionar fonte à cena").setItems(types) { _, which ->
             when (which) {
-                0 -> { addSceneSource(SceneSource("Captura de tela", "screen", "device")); if (!captureActive) requestScreenCapture() }
+                0 -> { addSceneSource(SceneSource("Captura de tela", "screen", "device", 0L)); if (!captureActive) requestScreenCapture() }
                 1 -> showTextSourceDialog()
                 2 -> pickImageSource()
                 3 -> showWebSourceDialog()
@@ -296,7 +303,10 @@ class CaptureActivity : Activity() {
     }
 
     private fun addSceneSource(source: SceneSource) {
-        sceneSources.getOrPut(selectedScene) { mutableListOf() }.add(source)
+        val nativeKind = when (source.type) { "image" -> "image"; "web" -> "browser"; "text" -> "text"; "camera" -> "camera"; "audio" -> "audio_input"; else -> "screen" }
+        val nativeId = runCatching { NativeBridge.nativeAddSource(sceneNativeIds[selectedScene], source.name, nativeKind) }.getOrDefault(0L)
+        if (nativeId <= 0L) { Toast.makeText(this, "O motor Rust rejeitou esta fonte.", Toast.LENGTH_LONG).show(); return }
+        sceneSources.getOrPut(selectedScene) { mutableListOf() }.add(source.copy(nativeId = nativeId))
         refreshSourceRows()
         Toast.makeText(this, "Fonte adicionada à cena " + sceneNames[selectedScene], Toast.LENGTH_SHORT).show()
     }
@@ -313,7 +323,7 @@ class CaptureActivity : Activity() {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(4), dp(4), dp(4)); background = rounded(panel2, 8) }
             val icon = when (item.type) { "text" -> "T"; "image" -> "▧"; "web" -> "◎"; else -> "▣" }
             row.addView(label(icon + "  " + item.name, 9, white, true), LinearLayout.LayoutParams(0, dp(28), 1f))
-            row.addView(actionButton("×", panel3, muted) { sceneSources[selectedScene]?.removeAt(index); refreshSourceRows() }, LinearLayout.LayoutParams(dp(28), dp(26)))
+            row.addView(actionButton("×", panel3, muted) { sceneSources[selectedScene]?.getOrNull(index)?.let { NativeBridge.nativeRemoveSource(sceneNativeIds[selectedScene], it.nativeId) }; sceneSources[selectedScene]?.removeAt(index); refreshSourceRows() }, LinearLayout.LayoutParams(dp(28), dp(26)))
             sourceList.addView(row, LinearLayout.LayoutParams(-1, dp(34)).apply { bottomMargin = dp(3) })
         }
     }
@@ -324,7 +334,7 @@ class CaptureActivity : Activity() {
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0); addView(name); addView(content) }
         AlertDialog.Builder(this).setTitle("Fonte de texto").setView(form).setNegativeButton("Cancelar", null)
             .setPositiveButton("Adicionar") { _, _ ->
-                if (content.text.isNotBlank()) addSceneSource(SceneSource(name.text.toString().ifBlank { "Texto" }, "text", content.text.toString()))
+                if (content.text.isNotBlank()) addSceneSource(SceneSource(name.text.toString().ifBlank { "Texto" }, "text", content.text.toString(), 0L))
                 else Toast.makeText(this, "Digite o texto da fonte.", Toast.LENGTH_SHORT).show()
             }.show()
     }
@@ -334,7 +344,7 @@ class CaptureActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Fonte de página da web").setView(url).setNegativeButton("Cancelar", null)
             .setPositiveButton("Adicionar") { _, _ ->
                 val value = url.text.toString().trim()
-                if (value.startsWith("https://")) addSceneSource(SceneSource("Página da web", "web", value))
+                if (value.startsWith("https://")) addSceneSource(SceneSource("Página da web", "web", value, 0L))
                 else Toast.makeText(this, "Use um endereço HTTPS.", Toast.LENGTH_LONG).show()
             }.show()
     }
@@ -376,6 +386,13 @@ class CaptureActivity : Activity() {
             val selected = settingsPrefs.getString(key, defaults[key])
             AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(options, options.indexOf(selected).coerceAtLeast(0)) { dialog, which ->
                 settingsPrefs.edit().putString(key, options[which]).apply()
+                val resolution = if (key == "resolution") options[which] else settingsPrefs.getString("resolution", "Automática")
+                val fps = if (key == "fps") options[which].toIntOrNull() ?: 30 else settingsPrefs.getString("fps", "30")?.toIntOrNull() ?: 30
+                val bitrateText = if (key == "bitrate") options[which] else settingsPrefs.getString("bitrate", "2500 kb/s")
+                val bitrate = when (bitrateText) { "1500 kb/s" -> 1_500_000; "4000 kb/s" -> 4_000_000; "6000 kb/s" -> 6_000_000; "8000 kb/s" -> 8_000_000; else -> 2_500_000 }
+                val width = if (resolution == "1280 × 720") 1280 else if (resolution == "1920 × 1080") 1920 else 0
+                val height = if (resolution == "1280 × 720") 720 else if (resolution == "1920 × 1080") 1080 else 0
+                if (!NativeBridge.nativeSetOutputConfig(width, height, fps, bitrate)) Toast.makeText(this, "Configuração rejeitada pelo motor Rust.", Toast.LENGTH_SHORT).show()
                 button.text = title + "  •  " + options[which] + "  ▾"
                 dialog.dismiss()
             }.setNegativeButton("FECHAR", null).show()
@@ -434,7 +451,7 @@ class CaptureActivity : Activity() {
             if (resultCode == RESULT_OK && data?.data != null) {
                 val uri = data.data!!
                 try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
-                addSceneSource(SceneSource("Imagem", "image", uri.toString()))
+                addSceneSource(SceneSource("Imagem", "image", uri.toString(), 0L))
             }
             return
         }
