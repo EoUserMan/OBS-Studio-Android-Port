@@ -2,6 +2,7 @@ package com.eouser.obs.capture
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.ProgressDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -78,7 +79,7 @@ class AccountsActivity : Activity() {
         root.addView(destinationsRow)
         root.addView(txt("Kick e Facebook Live não fazem parte dos destinos deste projeto.", 9, muted, false).apply { setPadding(0, dp(5), 0, 0) })
         root.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(txt("O login Google e a autorização do YouTube são etapas separadas. O código OAuth ainda precisa ser trocado por tokens em um backend seguro.", 9, muted, false))
+        root.addView(txt("A autorização do YouTube é armazenada no servidor seguro. O login Google independente não concede acesso ao canal.", 9, muted, false))
 
         setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
         refreshStatuses()
@@ -89,6 +90,7 @@ class AccountsActivity : Activity() {
             .requestEmail()
         if (forYouTube) {
             builder.requestScopes(com.google.android.gms.common.api.Scope(YOUTUBE_SCOPE))
+            builder.requestIdToken(WEB_CLIENT_ID)
             builder.requestServerAuthCode(WEB_CLIENT_ID, true)
         }
         val client = GoogleSignIn.getClient(this, builder.build())
@@ -141,14 +143,32 @@ class AccountsActivity : Activity() {
             showAuthError("O Google não retornou o código de autorização do YouTube. Confira o Web Client ID e tente novamente.")
             return
         }
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .remove("youtube_email")
-            .putBoolean("youtube_consent_granted", false)
-            .apply()
-        refreshStatuses()
-        AlertDialog.Builder(this).setTitle("Autorização recebida")
-            .setMessage("O Google retornou o código temporário para ${account.email ?: "a conta selecionada"}, mas a conexão do YouTube ainda não foi concluída. Falta configurar o backend seguro para trocar esse código por tokens. O aplicativo não vai exibir a conta como conectada antes dessa etapa.")
-            .setPositiveButton("OK", null).show()
+        val progress = ProgressDialog.show(this, "Conectando YouTube", "Trocando autorização com o servidor seguro...", true, false)
+        Thread {
+            try {
+                val result = YouTubeMetadataClient.exchangeCode(authCode)
+                val sessionToken = result.optString("session_token")
+                val email = result.optString("email")
+                if (sessionToken.isBlank() || email.isBlank()) throw IllegalStateException("O servidor não retornou uma sessão válida.")
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString("youtube_email", email)
+                    .putString("youtube_session_token", sessionToken)
+                    .putBoolean("youtube_consent_granted", true)
+                    .apply()
+                runOnUiThread {
+                    progress.dismiss()
+                    refreshStatuses()
+                    AlertDialog.Builder(this).setTitle("YouTube conectado")
+                        .setMessage("Conta autorizada: $email\\n\\nO OBS Android já pode atualizar título, descrição e miniatura das transmissões do canal.")
+                        .setPositiveButton("OK", null).show()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    progress.dismiss()
+                    showAuthError(error.message ?: "Falha ao concluir a conexão segura com o YouTube.")
+                }
+            }
+        }.start()
     }
 
     private fun refreshStatuses() {
@@ -157,7 +177,7 @@ class AccountsActivity : Activity() {
         val youtubeEmail = prefs.getString("youtube_email", null)
         googleStatus.text = if (!googleEmail.isNullOrBlank()) "Conectado: $googleEmail" else "Não conectado"
         youtubeStatus.text = if (!youtubeEmail.isNullOrBlank() && prefs.getBoolean("youtube_consent_granted", false))
-            "Consentimento concedido: $youtubeEmail" else "YouTube não autorizado"
+            "Conectado: $youtubeEmail" else "YouTube não autorizado"
     }
 
     private fun showAuthError(message: String) {
