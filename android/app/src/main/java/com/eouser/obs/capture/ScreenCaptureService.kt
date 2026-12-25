@@ -177,7 +177,21 @@ class ScreenCaptureService : Service() {
         }
         if (recorder?.isRecording == true) return
         try {
-            recorder = Mp4ScreenRecorder(this).also { it.start(captureWidth, captureHeight) }
+            val prefs = getSharedPreferences("obs_encoder_settings", Context.MODE_PRIVATE)
+            val resolution = prefs.getString("resolution", "Automática")
+            val requestedWidth = if (resolution == "1280 × 720") 1280 else if (resolution == "1920 × 1080") 1920 else 0
+            val requestedHeight = if (resolution == "1280 × 720") 720 else if (resolution == "1920 × 1080") 1080 else 0
+            val fps = prefs.getString("fps", "30")?.toIntOrNull() ?: 30
+            val bitrate = when (prefs.getString("bitrate", "2500 kb/s")) {
+                "1500 kb/s" -> 1_500_000
+                "4000 kb/s" -> 4_000_000
+                "6000 kb/s" -> 6_000_000
+                "8000 kb/s" -> 8_000_000
+                else -> 2_500_000
+            }
+            recorder = Mp4ScreenRecorder(this).also {
+                it.start(captureWidth, captureHeight, requestedWidth, requestedHeight, fps, bitrate)
+            }
             sendRecordingState(true, null)
         } catch (error: Throwable) {
             recorder = null
