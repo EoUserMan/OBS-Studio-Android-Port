@@ -25,6 +25,9 @@ jobs:
       - name: Format Rust code
         working-directory: rust
         run: cargo fmt --all
+      - name: Apply Rust formatting
+        working-directory: rust
+        run: cargo fmt --all
       - name: Verify formatting
         working-directory: rust
         run: cargo fmt --all -- --check
