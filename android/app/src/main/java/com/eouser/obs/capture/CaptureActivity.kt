@@ -9,6 +9,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap.CompressFormat
+import android.net.Uri
+import java.io.ByteArrayOutputStream
+import com.eouser.obs.R
+import android.app.ProgressDialog
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Color
@@ -859,24 +864,82 @@ class CaptureActivity : Activity() {
                 Toast.makeText(this, "Informe um servidor RTMP válido e uma chave.", Toast.LENGTH_LONG).show()
                 return@showStudioDialog
             }
-            pendingStreamTitle = title
-            pendingStreamDescription = description
-            settingsPrefs.edit().putString("stream_title", title).putString("stream_description", description).apply()
-            pendingStreamUrl = "$base/$streamKey"
-            if (captureActive) {
-                stopService(Intent(this, ScreenCaptureService::class.java))
-                captureActive = false
-                recordingActive = false
-                recordingPending = false
-                recordButton.isEnabled = false
-                recordButton.text = "●   GRAVAR"
-                previewPlaceholder.visibility = View.VISIBLE
-                captureButton.text = "▶   INICIAR CAPTURA"
+            val accountPrefs = getSharedPreferences("obs_google_accounts", MODE_PRIVATE)
+            val sessionToken = accountPrefs.getString("youtube_session_token", null)
+            if (sessionToken.isNullOrBlank() || !accountPrefs.getBoolean("youtube_consent_granted", false)) {
+                Toast.makeText(this, "Conecte o YouTube na seção CONTAS antes de transmitir.", Toast.LENGTH_LONG).show()
+                startActivity(Intent(this, AccountsActivity::class.java))
+                return@showStudioDialog
             }
-            if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), requestAudioPermission)
-            } else requestStreamProjection()
+            val progress = ProgressDialog.show(this, "Atualizando YouTube", "Enviando título, descrição e miniatura...", true, false)
+            Thread {
+                try {
+                    val thumbnailBytes = loadStreamThumbnail()
+                    val result = YouTubeMetadataClient.updateMetadata(sessionToken, title, description, thumbnailBytes)
+                    runOnUiThread {
+                        progress.dismiss()
+                        if (!result.optBoolean("ok", false) || !result.optBoolean("thumbnail_uploaded", false)) {
+                            Toast.makeText(this, "O YouTube não confirmou a atualização dos dados.", Toast.LENGTH_LONG).show()
+                            return@runOnUiThread
+                        }
+                        Toast.makeText(this, "Título, descrição e miniatura atualizados no YouTube.", Toast.LENGTH_LONG).show()
+                        continueStreamSetup(title, description, base, streamKey)
+                    }
+                } catch (error: Exception) {
+                    runOnUiThread {
+                        progress.dismiss()
+                        Toast.makeText(this, error.message ?: "Falha ao enviar os dados ao YouTube.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
         }
+    }
+
+    private fun loadStreamThumbnail(): ByteArray {
+        val bitmap = if (!selectedStreamThumbnail.isNullOrBlank()) {
+            contentResolver.openInputStream(Uri.parse(selectedStreamThumbnail!!))?.use { BitmapFactory.decodeStream(it) }
+                ?: throw IllegalStateException("Não foi possível abrir a miniatura selecionada.")
+        } else {
+            BitmapFactory.decodeResource(resources, R.drawable.obs_logo)
+                ?: throw IllegalStateException("Não foi possível carregar a miniatura padrão.")
+        }
+        val scale = minOf(1f, 1280f / bitmap.width, 720f / bitmap.height)
+        val outputBitmap = if (scale < 1f) Bitmap.createScaledBitmap(
+            bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
+            (bitmap.height * scale).toInt().coerceAtLeast(1), true
+        ) else bitmap
+        for (quality in listOf(88, 78, 68, 58)) {
+            val output = ByteArrayOutputStream()
+            outputBitmap.compress(CompressFormat.JPEG, quality, output)
+            if (output.size() <= 2_000_000) {
+                if (outputBitmap !== bitmap) outputBitmap.recycle()
+                bitmap.recycle()
+                return output.toByteArray()
+            }
+        }
+        if (outputBitmap !== bitmap) outputBitmap.recycle()
+        bitmap.recycle()
+        throw IllegalStateException("A miniatura ficou maior que 2 MB. Escolha uma imagem menor.")
+    }
+
+    private fun continueStreamSetup(title: String, description: String, base: String, streamKey: String) {
+        pendingStreamTitle = title
+        pendingStreamDescription = description
+        settingsPrefs.edit().putString("stream_title", title).putString("stream_description", description).apply()
+        pendingStreamUrl = "$base/$streamKey"
+        if (captureActive) {
+            stopService(Intent(this, ScreenCaptureService::class.java))
+            captureActive = false
+            recordingActive = false
+            recordingPending = false
+            recordButton.isEnabled = false
+            recordButton.text = "●   GRAVAR"
+            previewPlaceholder.visibility = View.VISIBLE
+            captureButton.text = "▶   INICIAR CAPTURA"
+        }
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), requestAudioPermission)
+        } else requestStreamProjection()
     }
 
     private fun toggleRecording() {
