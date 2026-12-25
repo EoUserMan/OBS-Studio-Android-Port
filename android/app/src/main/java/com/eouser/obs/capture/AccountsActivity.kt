@@ -115,7 +115,7 @@ class AccountsActivity : Activity() {
                     .apply()
                 refreshStatuses()
                 AlertDialog.Builder(this).setTitle("Google conectado")
-                    .setMessage("Conta autenticada: \${account.email ?: account.displayName ?: "Conta Google"}\\n\\nEste login não concede acesso ao YouTube.")
+                    .setMessage("Conta autenticada: ${account.email ?: account.displayName ?: "Conta Google"}\n\nEste login não concede acesso ao YouTube.")
                     .setPositiveButton("OK", null).show()
             } else {
                 handleYouTubeAuthorization(account)
@@ -127,11 +127,11 @@ class AccountsActivity : Activity() {
                 7 -> "Sem conexão com os serviços do Google (NETWORK_ERROR)."
                 8 -> "Erro interno dos serviços do Google. Tente novamente."
                 12500 -> "Falha interna no login Google. Confira a configuração OAuth e tente novamente."
-                else -> "O Google recusou a autenticação. Código de status: \${e.statusCode}."
+                else -> "O Google recusou a autenticação. Código de status: ${e.statusCode}."
             }
             showAuthError(detail)
         } catch (e: Exception) {
-            showAuthError("Não foi possível concluir a autenticação: \${e.localizedMessage ?: "erro desconhecido"}")
+            showAuthError("Não foi possível concluir a autenticação: ${e.localizedMessage ?: "erro desconhecido"}")
         }
     }
 
@@ -147,7 +147,7 @@ class AccountsActivity : Activity() {
             .apply()
         refreshStatuses()
         AlertDialog.Builder(this).setTitle("Autorização recebida")
-            .setMessage("O Google retornou o código temporário para \${account.email ?: "a conta selecionada"}, mas a conexão do YouTube ainda não foi concluída. Falta configurar o backend seguro para trocar esse código por tokens. O aplicativo não vai exibir a conta como conectada antes dessa etapa.")
+            .setMessage("O Google retornou o código temporário para ${account.email ?: "a conta selecionada"}, mas a conexão do YouTube ainda não foi concluída. Falta configurar o backend seguro para trocar esse código por tokens. O aplicativo não vai exibir a conta como conectada antes dessa etapa.")
             .setPositiveButton("OK", null).show()
     }
 
