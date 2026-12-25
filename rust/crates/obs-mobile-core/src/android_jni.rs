@@ -5,7 +5,7 @@ use jni::objects::JString;
 use crate::engine::{ObsEngine, OutputConfig, SourceType};
 
 use jni::objects::{JByteArray, JClass};
-use jni::sys::{jboolean, jbyteArray, jint, jlong};
+use jni::sys::{jboolean, jbyteArray, jint, jlong, jfloat};
 use jni::JNIEnv;
 
 use crate::capture::ScreenCapture;
