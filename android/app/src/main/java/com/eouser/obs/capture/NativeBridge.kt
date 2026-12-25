@@ -8,6 +8,12 @@ internal object NativeBridge {
     external fun nativeStart(): Boolean
     external fun nativeStop()
     external fun nativeTakeLatest(): ByteArray?
+    external fun nativeCreateScene(name: String): Long
+    external fun nativeAddSource(sceneId: Long, name: String, kind: String): Long
+    external fun nativeRemoveSource(sceneId: Long, sourceId: Long): Boolean
+    external fun nativeSetSourceEnabled(sourceId: Long, enabled: Boolean): Boolean
+    external fun nativeSetOutputConfig(width: Int, height: Int, fps: Int, bitrate: Int): Boolean
+    external fun nativeSceneCount(): Int
     external fun nativeSubmitFrame(
         rgba: ByteArray,
         width: Int,
