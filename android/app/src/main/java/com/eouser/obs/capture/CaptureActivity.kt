@@ -21,6 +21,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.opengl.GLSurfaceView
+import android.widget.ScrollView
 
 class CaptureActivity : Activity() {
     private val requestCapture = 4102
@@ -33,6 +34,12 @@ class CaptureActivity : Activity() {
     private var pendingStreamUrl: String? = null
     private lateinit var previewPlaceholder: TextView
     private lateinit var sceneList: LinearLayout
+    private lateinit var sourceList: LinearLayout
+    private lateinit var mixerDeviceState: TextView
+    private lateinit var mixerMicState: TextView
+    private val sceneSources = mutableMapOf<Int, MutableList<SceneSource>>()
+    private val settingsPrefs by lazy { getSharedPreferences("obs_encoder_settings", MODE_PRIVATE) }
+    private data class SceneSource(val name: String, val type: String, val value: String)
     private var captureActive = false
     private var recordingActive = false
     private var recordingPending = false
@@ -199,33 +206,23 @@ class CaptureActivity : Activity() {
     private fun buildScenesPanel(): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             background = rounded(panel, 14)
         }
-        box.addView(label("CENAS", 11, white, true), LinearLayout.LayoutParams(-1, dp(28)))
+        val sceneHeader = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        sceneHeader.addView(label("CENAS", 11, white, true), LinearLayout.LayoutParams(0, dp(30), 1f))
+        sceneHeader.addView(actionButton("+", accentDark, white) { showNewSceneDialog() }, LinearLayout.LayoutParams(dp(34), dp(30)))
+        box.addView(sceneHeader)
         sceneList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         addSceneRow("Cena principal", 0)
-        val sceneScroll = android.widget.ScrollView(this).apply { addView(sceneList) }
-        box.addView(sceneScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        box.addView(actionButton("+   Nova cena", panel2, white) {
-            showNewSceneDialog()
-        }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(8) })
+        val sceneScroll = ScrollView(this).apply { overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS; addView(sceneList) }
+        box.addView(sceneScroll, LinearLayout.LayoutParams(-1, 0, 1.1f))
         box.addView(label("FONTES", 11, white, true), LinearLayout.LayoutParams(-1, dp(30)))
-        val sourceCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = rounded(panel2, 10)
-        }
-        sourceCard.addView(label("▣   Captura de tela", 11, white, true))
-        sourceCard.addView(label("Fonte do dispositivo", 9, muted, false), LinearLayout.LayoutParams(-1, dp(22)))
-        sourceCard.setOnClickListener { showSourceInfo() }
-        box.addView(sourceCard, LinearLayout.LayoutParams(-1, dp(58)))
-        box.addView(label("A captura será ativada após a permissão do Android.", 9, muted, false).apply {
-            setPadding(dp(2), dp(8), dp(2), dp(4))
-        })
-        box.addView(actionButton("+   Adicionar fonte", panel2, white) {
-            showSourceInfo()
-        }, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(5) })
+        sourceList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(sourceList, LinearLayout.LayoutParams(-1, 0, 1f))
+        box.addView(actionButton("+   ADICIONAR FONTE", panel2, white) { showAddSourceDialog() },
+            LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(6) })
+        refreshSourceRows()
         return box
     }
 
@@ -238,7 +235,7 @@ class CaptureActivity : Activity() {
                     AlertDialog.Builder(this@CaptureActivity).setTitle("Remover cena")
                         .setMessage("Deseja remover esta cena?")
                         .setNegativeButton("Cancelar", null)
-                        .setPositiveButton("Remover") { _, _ -> sceneNames.removeAt(index); rebuildSceneRows() }.show()
+                        .setPositiveButton("Remover") { _, _ -> sceneNames.removeAt(index); sceneSources.remove(index); rebuildSceneRows() }.show()
                 } else Toast.makeText(this@CaptureActivity, "Mantenha pelo menos uma cena.", Toast.LENGTH_SHORT).show()
                 true
             }
@@ -252,6 +249,7 @@ class CaptureActivity : Activity() {
         if (index !in sceneNames.indices) return
         selectedScene = index
         updateSceneRows()
+        refreshSourceRows()
     }
 
     private fun updateSceneRows() {
@@ -267,6 +265,7 @@ class CaptureActivity : Activity() {
         sceneRows.clear()
         sceneList.removeAllViews()
         sceneNames.forEachIndexed { index, name -> addSceneRow(name, index) }
+        refreshSourceRows()
     }
 
     private fun showNewSceneDialog() {
@@ -281,58 +280,104 @@ class CaptureActivity : Activity() {
             }.show()
     }
 
-    private fun showSourceInfo() {
-        AlertDialog.Builder(this).setTitle("Adicionar fonte")
-            .setMessage("A captura de tela do Android é a fonte disponível nesta versão. O Android solicitará permissão para compartilhar a tela.")
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton(if (captureActive) "Parar captura" else "Adicionar captura") { _, _ -> requestScreenCapture() }.show()
+    private fun showAddSourceDialog() {
+        val types = arrayOf("Captura de tela", "Texto", "Imagem", "Página da web")
+        AlertDialog.Builder(this).setTitle("Adicionar fonte à cena").setItems(types) { _, which ->
+            when (which) {
+                0 -> { addSceneSource(SceneSource("Captura de tela", "screen", "device")); if (!captureActive) requestScreenCapture() }
+                1 -> showTextSourceDialog()
+                2 -> pickImageSource()
+                3 -> showWebSourceDialog()
+            }
+        }.show()
+    }
+
+    private fun addSceneSource(source: SceneSource) {
+        sceneSources.getOrPut(selectedScene) { mutableListOf() }.add(source)
+        refreshSourceRows()
+        Toast.makeText(this, "Fonte adicionada à cena " + sceneNames[selectedScene], Toast.LENGTH_SHORT).show()
+    }
+
+    private fun refreshSourceRows() {
+        if (!::sourceList.isInitialized) return
+        sourceList.removeAllViews()
+        val items = sceneSources[selectedScene].orEmpty()
+        if (items.isEmpty()) {
+            sourceList.addView(label("Nenhuma fonte nesta cena", 9, muted, false).apply { setPadding(dp(4), dp(8), dp(4), dp(8)) })
+            return
+        }
+        items.forEachIndexed { index, item ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(4), dp(4), dp(4)); background = rounded(panel2, 8) }
+            val icon = when (item.type) { "text" -> "T"; "image" -> "▧"; "web" -> "◎"; else -> "▣" }
+            row.addView(label(icon + "  " + item.name, 9, white, true), LinearLayout.LayoutParams(0, dp(28), 1f))
+            row.addView(actionButton("×", panel3, muted) { sceneSources[selectedScene]?.removeAt(index); refreshSourceRows() }, LinearLayout.LayoutParams(dp(28), dp(26)))
+            sourceList.addView(row, LinearLayout.LayoutParams(-1, dp(34)).apply { bottomMargin = dp(3) })
+        }
+    }
+
+    private fun showTextSourceDialog() {
+        val name = EditText(this).apply { hint = "Nome da fonte"; setSingleLine(true); setText("Texto") }
+        val content = EditText(this).apply { hint = "Texto para exibir"; minLines = 2 }
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0); addView(name); addView(content) }
+        AlertDialog.Builder(this).setTitle("Fonte de texto").setView(form).setNegativeButton("Cancelar", null)
+            .setPositiveButton("Adicionar") { _, _ ->
+                if (content.text.isNotBlank()) addSceneSource(SceneSource(name.text.toString().ifBlank { "Texto" }, "text", content.text.toString()))
+                else Toast.makeText(this, "Digite o texto da fonte.", Toast.LENGTH_SHORT).show()
+            }.show()
+    }
+
+    private fun showWebSourceDialog() {
+        val url = EditText(this).apply { hint = "https://exemplo.com"; setSingleLine(true) }
+        AlertDialog.Builder(this).setTitle("Fonte de página da web").setView(url).setNegativeButton("Cancelar", null)
+            .setPositiveButton("Adicionar") { _, _ ->
+                val value = url.text.toString().trim()
+                if (value.startsWith("https://")) addSceneSource(SceneSource("Página da web", "web", value))
+                else Toast.makeText(this, "Use um endereço HTTPS.", Toast.LENGTH_LONG).show()
+            }.show()
+    }
+
+    private fun pickImageSource() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "image/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, 4201)
     }
 
     private fun buildMixerPanel(): View {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(panel, 14)
-        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10)); background = rounded(panel, 14) }
         box.addView(label("MIXER DE ÁUDIO", 11, white, true), LinearLayout.LayoutParams(-1, dp(28)))
-        addMixerChannel(box, "Áudio do dispositivo", "Sem sinal")
-        addMixerChannel(box, "Microfone", "Não conectado")
-        box.addView(space(1, dp(1)).apply { setBackgroundColor(panel3) },
-            LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(9); bottomMargin = dp(9) })
-        box.addView(label("CONFIGURAÇÕES", 11, white, true), LinearLayout.LayoutParams(-1, dp(28)))
-        addSetting(box, "Resolução", "Automática")
-        addSetting(box, "Renderizador", "OpenGL ES 3.0")
-        addSetting(box, "Processamento", "Rust  •  arm64")
-        box.addView(label("ÁUDIO E STREAMING", 10, white, true), LinearLayout.LayoutParams(-1, dp(30)))
-        box.addView(label("Captura de áudio e transmissão ainda não estão disponíveis nesta versão.", 9, muted, false))
+        box.addView(label("Áudio do dispositivo", 10, white, true))
+        mixerDeviceState = label("—   Aguardando captura", 9, muted, false)
+        box.addView(mixerDeviceState, LinearLayout.LayoutParams(-1, dp(22)))
+        box.addView(label("Microfone", 10, white, true))
+        mixerMicState = label("—   Desligado", 9, muted, false)
+        box.addView(mixerMicState, LinearLayout.LayoutParams(-1, dp(22)))
+        box.addView(space(1, dp(1)).apply { setBackgroundColor(panel3) }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(7); bottomMargin = dp(7) })
+        box.addView(label("CONFIGURAÇÕES DE SAÍDA", 11, white, true), LinearLayout.LayoutParams(-1, dp(28)))
+        addSettingButton(box, "Resolução", "resolution", arrayOf("Automática", "1280 × 720", "1920 × 1080"))
+        addSettingButton(box, "FPS", "fps", arrayOf("24", "30", "60"))
+        addSettingButton(box, "Taxa de bits", "bitrate", arrayOf("1500 kb/s", "2500 kb/s", "4000 kb/s", "6000 kb/s", "8000 kb/s"))
+        addSettingButton(box, "Qualidade", "quality", arrayOf("Econômica", "Equilibrada", "Alta"))
+        addSettingButton(box, "Renderizador", "renderer", arrayOf("OpenGL ES 3.0", "CPU (compatibilidade)"))
         box.addView(space(1, 0), LinearLayout.LayoutParams(1, 0, 1f))
-        val badge = label("MODO DE CAPTURA\nTELA DO ANDROID", 9, accent, true).apply {
-            gravity = Gravity.CENTER
-            textAlignment = View.TEXT_ALIGNMENT_CENTER
-            background = rounded(panel2, 9)
-        }
-        box.addView(badge, LinearLayout.LayoutParams(-1, dp(48)))
+        box.addView(label("Aplicado na próxima transmissão.", 9, muted, false))
         return box
     }
 
-    private fun addMixerChannel(parent: LinearLayout, title: String, state: String) {
-        val channel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(5), 0, dp(5))
+    private fun addSettingButton(parent: LinearLayout, title: String, key: String, options: Array<String>) {
+        val defaults = mapOf("resolution" to "Automática", "fps" to "30", "bitrate" to "2500 kb/s", "quality" to "Equilibrada", "renderer" to "OpenGL ES 3.0")
+        val current = settingsPrefs.getString(key, defaults[key]).orEmpty()
+        val button = actionButton(title + "  •  " + current + "  ▾", panel2, white) {
+            val selected = settingsPrefs.getString(key, defaults[key])
+            AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(options, options.indexOf(selected).coerceAtLeast(0)) { dialog, which ->
+                settingsPrefs.edit().putString(key, options[which]).apply()
+                (it as Button).text = title + "  •  " + options[which] + "  ▾"
+                dialog.dismiss()
+            }.setNegativeButton("FECHAR", null).show()
         }
-        channel.addView(label(title, 11, white, true))
-        channel.addView(label("—   $state", 10, muted, false), LinearLayout.LayoutParams(-1, dp(24)))
-        parent.addView(channel)
-    }
-
-    private fun addSetting(parent: LinearLayout, title: String, value: String) {
-        val item = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(4), 0, dp(5))
-        }
-        item.addView(label(title, 9, muted, false))
-        item.addView(label(value, 11, white, true), LinearLayout.LayoutParams(-1, dp(23)))
-        parent.addView(item)
+        button.textSize = 9f
+        parent.addView(button, LinearLayout.LayoutParams(-1, dp(33)).apply { bottomMargin = dp(4) })
     }
 
     private fun requestScreenCapture() {
@@ -370,6 +415,14 @@ class CaptureActivity : Activity() {
                 status.text = "  CONECTANDO AO RTMP"
             } else {
                 Toast.makeText(this, "Permissão de captura não concedida.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        if (requestCode == 4201) {
+            if (resultCode == RESULT_OK && data?.data != null) {
+                val uri = data.data!!
+                try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+                addSceneSource(SceneSource("Imagem", "image", uri.toString()))
             }
             return
         }
