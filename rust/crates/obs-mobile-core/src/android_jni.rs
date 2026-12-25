@@ -147,3 +147,12 @@ pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeSceneCount
     let Ok(state) = engine().lock() else { return 0 };
     state.scene_count().min(i32::MAX as usize) as jint
 }
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_eouser_obs_capture_NativeBridge_nativeSetActiveScene(
+    _env: JNIEnv, _class: JClass, scene_id: jlong
+) -> jboolean {
+    if scene_id <= 0 { return 0; }
+    let Ok(mut state) = engine().lock() else { return 0 };
+    if state.set_active_scene(scene_id as u64) { 1 } else { 0 }
+}
