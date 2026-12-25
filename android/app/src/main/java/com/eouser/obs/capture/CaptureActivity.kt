@@ -240,7 +240,7 @@ class CaptureActivity : Activity() {
                     AlertDialog.Builder(this@CaptureActivity).setTitle("Remover cena")
                         .setMessage("Deseja remover esta cena?")
                         .setNegativeButton("Cancelar", null)
-                        .setPositiveButton("Remover") { _, _ -> sceneNames.removeAt(index); sceneSources.remove(index); rebuildSceneRows() }.show()
+                        .setPositiveButton("Remover") { _, _ -> removeSceneAt(index) }.show()
                 } else Toast.makeText(this@CaptureActivity, "Mantenha pelo menos uma cena.", Toast.LENGTH_SHORT).show()
                 true
             }
@@ -272,6 +272,30 @@ class CaptureActivity : Activity() {
         sceneList.removeAllViews()
         sceneNames.forEachIndexed { index, name -> addSceneRow(name, index) }
         refreshSourceRows()
+    }
+
+    private fun removeSceneAt(index: Int) {
+        if (sceneNames.size <= 1 || index !in sceneNames.indices) return
+        val nativeId = sceneNativeIds[index]
+        if (!runCatching { NativeBridge.nativeRemoveScene(nativeId) }.getOrDefault(false)) {
+            Toast.makeText(this, "Não foi possível remover a cena no motor Rust.", Toast.LENGTH_LONG).show()
+            return
+        }
+        sceneNames.removeAt(index)
+        sceneNativeIds.removeAt(index)
+        val shifted = mutableMapOf<Int, MutableList<SceneSource>>()
+        sceneSources.forEach { (oldIndex, sources) ->
+            if (oldIndex != index) shifted[if (oldIndex > index) oldIndex - 1 else oldIndex] = sources
+        }
+        sceneSources.clear()
+        sceneSources.putAll(shifted)
+        selectedScene = when {
+            selectedScene > index -> selectedScene - 1
+            selectedScene == index -> index.coerceAtMost(sceneNames.lastIndex)
+            else -> selectedScene
+        }
+        NativeBridge.nativeSetActiveScene(sceneNativeIds[selectedScene])
+        rebuildSceneRows()
     }
 
     private fun showNewSceneDialog() {
@@ -321,11 +345,30 @@ class CaptureActivity : Activity() {
             return
         }
         items.forEachIndexed { index, item ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(4), dp(4), dp(4)); background = rounded(panel2, 8) }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(5), dp(3), dp(3), dp(3))
+                background = rounded(panel2, 8)
+            }
             val icon = when (item.type) { "text" -> "T"; "image" -> "▧"; "web" -> "◎"; else -> "▣" }
-            row.addView(label(icon + "  " + item.name, 9, white, true), LinearLayout.LayoutParams(0, dp(28), 1f))
-            row.addView(actionButton("×", panel3, muted) { sceneSources[selectedScene]?.getOrNull(index)?.let { NativeBridge.nativeRemoveSource(sceneNativeIds[selectedScene], it.nativeId) }; sceneSources[selectedScene]?.removeAt(index); refreshSourceRows() }, LinearLayout.LayoutParams(dp(28), dp(26)))
-            sourceList.addView(row, LinearLayout.LayoutParams(-1, dp(34)).apply { bottomMargin = dp(3) })
+            row.addView(label(icon + "  " + item.name, 8, if (item.enabled) white else muted, true),
+                LinearLayout.LayoutParams(0, dp(27), 1f))
+            row.addView(actionButton(if (item.enabled) "◉" else "○", panel3, if (item.enabled) accent else muted) {
+                val updated = !item.enabled
+                if (NativeBridge.nativeSetSourceEnabled(item.nativeId, updated)) {
+                    item.enabled = updated
+                    refreshSourceRows()
+                } else Toast.makeText(this, "Não foi possível alterar a visibilidade.", Toast.LENGTH_SHORT).show()
+            }, LinearLayout.LayoutParams(dp(26), dp(25)))
+            row.addView(actionButton("×", panel3, muted) {
+                val current = sceneSources[selectedScene]?.getOrNull(index) ?: return@actionButton
+                if (NativeBridge.nativeRemoveSource(sceneNativeIds[selectedScene], current.nativeId)) {
+                    sceneSources[selectedScene]?.removeAt(index)
+                    refreshSourceRows()
+                } else Toast.makeText(this, "Não foi possível remover a fonte.", Toast.LENGTH_SHORT).show()
+            }, LinearLayout.LayoutParams(dp(25), dp(25)).apply { leftMargin = dp(3) })
+            sourceList.addView(row, LinearLayout.LayoutParams(-1, dp(32)).apply { bottomMargin = dp(3) })
         }
     }
 
