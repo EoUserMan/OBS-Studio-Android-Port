@@ -55,6 +55,7 @@ class CaptureActivity : Activity() {
     private lateinit var previewPlaceholder: TextView
     private lateinit var sceneList: LinearLayout
     private lateinit var sourceList: LinearLayout
+    private lateinit var sourceRenderHost: FrameLayout
     private lateinit var mixerDeviceState: TextView
     private lateinit var mixerMicState: TextView
     private val sceneSources = mutableMapOf<Int, MutableList<SceneSource>>()
@@ -244,6 +245,13 @@ class CaptureActivity : Activity() {
         statusPill.addView(status)
         header.addView(statusPill)
         root.addView(header, LinearLayout.LayoutParams(-1, dp(34)).apply { bottomMargin = dp(3) })
+
+        sourceRenderHost = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            translationX = -10000f
+        }
+        root.addView(sourceRenderHost, LinearLayout.LayoutParams(1, 1))
 
         val workspace = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -523,28 +531,49 @@ class CaptureActivity : Activity() {
     }
 
     private fun loadWebSource(source: SceneSource) {
-        if (android.net.Uri.parse(source.value).scheme != "https") return
+        if (android.net.Uri.parse(source.value).scheme != "https") {
+            Toast.makeText(this, "Use uma URL HTTPS para a fonte web.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val targetWidth = source.width.coerceIn(64, 1920)
+        val targetHeight = source.height.coerceIn(64, 1080)
         val web = WebView(this).apply {
             setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            setBackgroundColor(Color.TRANSPARENT)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
+            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
                     view.postDelayed({
-                        val targetWidth = source.width.coerceIn(64, 3840)
-                        val targetHeight = source.height.coerceIn(64, 2160)
+                        if (isFinishing || isDestroyed) return@postDelayed
                         val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-                        view.measure(View.MeasureSpec.makeMeasureSpec(targetWidth, View.MeasureSpec.EXACTLY),
-                            View.MeasureSpec.makeMeasureSpec(targetHeight, View.MeasureSpec.EXACTLY))
+                        view.measure(
+                            View.MeasureSpec.makeMeasureSpec(targetWidth, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(targetHeight, View.MeasureSpec.EXACTLY)
+                        )
                         view.layout(0, 0, targetWidth, targetHeight)
                         view.draw(Canvas(bitmap))
                         uploadBitmap(source.nativeId, bitmap)
                         bitmap.recycle()
-                    }, 900)
+                    }, 1200)
+                }
+
+                override fun onReceivedError(
+                    view: WebView,
+                    request: android.webkit.WebResourceRequest,
+                    error: android.webkit.WebResourceError
+                ) {
+                    if (request.isForMainFrame) {
+                        Toast.makeText(this@CaptureActivity, "Falha ao carregar a página: ${error.description}", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }
+        // WebView precisa estar anexado à janela para renderizar corretamente.
+        // O host fica fora da área visível da interface; somente o bitmap vai para a cena.
+        sourceRenderHost.addView(web, FrameLayout.LayoutParams(targetWidth, targetHeight))
         webSourceViews[source.nativeId] = web
         web.loadUrl(source.value)
     }
